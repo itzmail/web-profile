@@ -1,7 +1,7 @@
 import { sendLead, streamChat, type ChatTurn } from "./chat";
 import { cityPoint, isDark, narrowQuery, reduceMotion, world } from "./world";
 
-/** The pixel me that follows the visitor, perches on cards and answers questions. */
+/** The pixel me: lives in the hero room and on the footer roof, docks in the corner in between, and answers questions. */
 
 // 16x21 sprite on a 20x26 canvas, scaled 4x in CSS.
 const SPR = [
@@ -40,10 +40,6 @@ type Line = string | string[];
 const COPY = {
 	en: {
 		hello: ["Psst. I followed you. Click me if you want to ask something.", "Hey, mind if I tag along? Click me anytime."],
-		projects: ["This one took me months. Worth it.", "I'll keep coding here while you look around.", "Still fixing one last bug in this. Kidding. Mostly."],
-		stats: ["Yes, I really coded that much. Coffee helped.", "Don't show these numbers to my sleep schedule."],
-		writing: ["Drafting the next post. Don't peek.", "Short reads, I promise."],
-		stack: ["Adding one more tool to the list...", "Roughly my favorites, in order."],
 		roof: ["Up here on the roof. Good kite wind tonight.", "Best view in town, from my roof."],
 		working: "Looking it up...",
 		pending: ["Opening my laptop", "Checking my notes", "Digging through my projects"],
@@ -69,10 +65,6 @@ const COPY = {
 	},
 	id: {
 		hello: ["Psst, aku ikut ya. Klik aku kalau mau tanya-tanya.", "Hai, aku temenin scroll-nya. Klik aku kapan aja."],
-		projects: ["Yang ini ngerjainnya berbulan-bulan, tapi worth it.", "Aku ngoding di sini dulu ya, kamu lihat-lihat aja.", "Masih ada satu bug di sini. Bercanda. Kayaknya."],
-		stats: ["Iya, beneran segitu ngodingnya. Berkat kopi.", "Jangan bilang-bilang jam tidurku soal angka ini."],
-		writing: ["Lagi nulis draft buat post berikutnya. Jangan ngintip.", "Bacaannya pendek-pendek kok."],
-		stack: ["Bentar, nambah satu tool lagi...", "Kurang lebih ini favoritku, urut."],
 		roof: ["Lagi main layangan di atap. Anginnya lagi enak.", "View kota paling oke ya dari atap sini."],
 		working: "Lagi nyari dulu...",
 		pending: ["Buka laptop dulu", "Cek catatan dulu", "Lagi bongkar project lama"],
@@ -99,7 +91,6 @@ const COPY = {
 } satisfies Record<Lang, Record<string, Line>>;
 
 type Copy = (typeof COPY)["en"];
-type Section = "projects" | "stats" | "writing" | "stack";
 type Pose = "stand" | "sit-laptop" | "sit-mug" | "sit-write";
 type State = "idle" | "laptop" | "talk" | "angry";
 
@@ -118,15 +109,6 @@ function pickLine(line: Line): string {
 	return s;
 }
 
-// Where he perches: a card in the section being read, and what he does there.
-const PERCH: Record<Section, [string, Pose]> = {
-	projects: [".card", "sit-laptop"],
-	stats: [".stat, .langs", "sit-mug"],
-	writing: [".notes li", "sit-write"],
-	stack: [".col", "sit-write"],
-};
-const isSection = (id: string): id is Section => id in PERCH;
-
 const buddy = {
 	state: "idle" as State,
 	pose: "stand" as Pose,
@@ -142,8 +124,6 @@ const C = (): Copy => COPY[buddy.lang];
 let heroVisible = false;
 let footerVisible = false;
 let greeted = false;
-let scrolling = false;
-let curSec: Section | null = null;
 let bubbleTimer = 0;
 const history: ChatTurn[] = [];
 const pos = { x: innerWidth - 96, y: innerHeight - 116 };
@@ -236,24 +216,7 @@ function target(): { x: number; y: number; pose: Pose } {
 		// Mobile: the chat is a bottom sheet, so stand on top of it.
 		corner = { ...corner, y: chat.getBoundingClientRect().top - 100 };
 	}
-	if (world.chatOpen || buddy.busy || !curSec || narrowQuery.matches) return corner;
-	const [selector, pose] = PERCH[curSec];
-	let best: DOMRect | null = null;
-	let bd = 1e9;
-	document.querySelectorAll(`#${curSec} :is(${selector})`).forEach((el) => {
-		const r = el.getBoundingClientRect();
-		if (r.top < 96 || r.top > innerHeight - 150 || r.width < 120) return;
-		const d = Math.abs(r.top + r.height / 2 - innerHeight * 0.5);
-		if (d < bd) {
-			bd = d;
-			best = r;
-		}
-	});
-	if (!best) return corner;
-	const b: DOMRect = best;
-	const x = curSec === "writing" ? b.right - 220 : b.left + b.width * 0.6 - 40;
-	// Hips on the card's top edge.
-	return { x: Math.max(8, Math.min(innerWidth - 88, x)), y: b.top - 84, pose };
+	return corner;
 }
 
 function placeBubble(): void {
@@ -285,7 +248,7 @@ export function stepBuddy(now: number): void {
 		pos.x += dx * k;
 		pos.y += dy * k;
 	}
-	buddy.walking = !reduceMotion && (d > 5 || (scrolling && tg.pose === "stand"));
+	buddy.walking = !reduceMotion && d > 5;
 	buddy.pose = d > 5 ? "stand" : tg.pose;
 	if (Math.abs(dx) > 3) btn.classList.toggle("flip", dx < 0);
 	btn.style.transform = `translate(${Math.round(pos.x)}px, ${Math.round(pos.y)}px)`;
@@ -491,7 +454,6 @@ export function initBuddy(): void {
 		}
 	});
 
-	let walkTimer = 0;
 	let lastActive = performance.now();
 	let idleSaid = false;
 	const active = () => {
@@ -500,12 +462,7 @@ export function initBuddy(): void {
 	};
 	addEventListener(
 		"scroll",
-		() => {
-			scrolling = true;
-			active();
-			clearTimeout(walkTimer);
-			walkTimer = window.setTimeout(() => (scrolling = false), 220);
-		},
+		active,
 		{ passive: true }
 	);
 	addEventListener("pointermove", active, { passive: true });
@@ -524,7 +481,6 @@ export function mountBuddyPage(signal: AbortSignal): void {
 	const footer = document.getElementById("contact");
 	heroVisible = !!hero;
 	footerVisible = false;
-	curSec = null;
 	syncBuddy();
 
 	const observers: IntersectionObserver[] = [];
@@ -538,20 +494,5 @@ export function mountBuddyPage(signal: AbortSignal): void {
 		o.observe(footer);
 		observers.push(o);
 	}
-	const so = new IntersectionObserver(
-		(entries) =>
-			entries.forEach((e) => {
-				const id = e.target.id;
-				if (!e.isIntersecting || id === curSec || !isSection(id)) return;
-				curSec = id;
-				if (!buddy.busy && !world.chatOpen && !heroVisible && !world.cityHome) setTimeout(() => say(pickLine(C()[id]), 3200), 700);
-			}),
-		{ threshold: 0.35 }
-	);
-	for (const id of Object.keys(PERCH)) {
-		const el = document.getElementById(id);
-		if (el) so.observe(el);
-	}
-	observers.push(so);
 	signal.addEventListener("abort", () => observers.forEach((o) => o.disconnect()));
 }

@@ -1,23 +1,17 @@
 ---
 import LayoutV3 from "../../layouts/LayoutV3.astro";
 import HeroRoomV3 from "./HeroRoomV3.astro";
+import ExperienceV3 from "./ExperienceV3.astro";
 import ProjectsV3 from "./ProjectsV3.astro";
-import StatsV3 from "./StatsV3.astro";
-import WritingV3 from "./WritingV3.astro";
-import StackV3 from "./StackV3.astro";
 import { apiFetch } from "../../utils/api";
-import type { ApiProject, ApiSettings, ApiSocial, ApiStats, MasterSkillItem, PaginatedResponse, PostListItem } from "../../types/index";
+import type { ApiProject, ApiSettings, ApiSocial, Experience } from "../../types/index";
 
-const [settings, apiProjects, rawPosts, socials, stats, skills] = await Promise.all([
+const [settings, apiProjects, socials, experiences] = await Promise.all([
 	apiFetch<ApiSettings>("/settings"),
 	apiFetch<ApiProject[]>("/projects/highlighted"),
-	apiFetch<PaginatedResponse<PostListItem> | PostListItem[]>("/posts"),
 	apiFetch<ApiSocial[]>("/socials"),
-	apiFetch<ApiStats>("/stats"),
-	apiFetch<{ items: MasterSkillItem[] }>("/master/skills"),
+	apiFetch<Experience[]>("/experiences"),
 ]);
-
-const posts: PostListItem[] = Array.isArray(rawPosts) ? rawPosts : (rawPosts?.data ?? []);
 const bio =
 	settings?.profile_bio ||
 	"Fullstack & AI Systems Engineer building high-throughput backend architectures, edge decision loops, and resilient web applications.";
@@ -37,10 +31,8 @@ const jsonLd = {
 	<main id="top">
 		<HeroRoomV3 bio={bio} location={settings?.profile_location || "Yogyakarta, Indonesia"} isAvailable={isAvailable} />
 		<div class="sheet">
+			<ExperienceV3 experiences={experiences ?? []} />
 			<ProjectsV3 projects={apiProjects ?? []} />
-			<StatsV3 stats={stats} />
-			<WritingV3 posts={posts} />
-			<StackV3 skills={skills?.items ?? []} />
 		</div>
 	</main>
 </LayoutV3>

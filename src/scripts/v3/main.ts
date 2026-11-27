@@ -62,7 +62,7 @@ function onThemeChange(): void {
 	if (reduceMotion) sky.frame(performance.now());
 }
 
-// ---------- project thumbnails and language bars ----------
+// ---------- project thumbnails ----------
 
 const FALLBACK_ACCENTS = ["#2f55e8", "#16936a", "#e4532c", "#7a3fc8"];
 
@@ -98,59 +98,22 @@ function paintThumbs(): void {
 	});
 }
 
-const LANG_COLORS = ["#2f55e8", "#e4532c", "#16936a", "#7a3fc8", "#8a90a8"];
-
 interface WakatimeResponse {
-	languages?: { name: string; percent: number }[];
 	human_readable_total_including_other_language?: string;
-	human_readable_daily_average?: string;
 }
 
+// Shown on the monitor's tooltip once WakaTime answers.
+let codedThisWeek = "";
+
 async function loadWakatime(signal: AbortSignal): Promise<void> {
-	const langs = document.getElementById("langs");
-	if (!langs) return;
-	let data: WakatimeResponse;
 	try {
 		const res = await fetch("/api/wakatime", { signal });
-		if (!res.ok) throw new Error(String(res.status));
-		data = (await res.json()) as WakatimeResponse;
+		if (!res.ok) return;
+		const total = ((await res.json()) as WakatimeResponse).human_readable_total_including_other_language;
+		if (total) codedThisWeek = total.replace(/ hrs?/, "h").replace(/ mins?/, "m");
 	} catch {
-		if (!signal.aborted) langs.querySelector(".lang-empty")?.removeAttribute("hidden");
-		return;
+		// Offline or blocked: the monitor keeps its default line.
 	}
-	const short = (s?: string) => (s ? s.replace(/ hrs?/, "h").replace(/ mins?/, "m") : "--");
-	const total = document.getElementById("wkTotal");
-	const avg = document.getElementById("wkAvg");
-	if (total) total.textContent = short(data.human_readable_total_including_other_language);
-	if (avg) avg.textContent = short(data.human_readable_daily_average);
-
-	const top = (data.languages ?? []).filter((l) => l.percent >= 1).slice(0, 5);
-	if (!top.length) {
-		langs.querySelector(".lang-empty")?.removeAttribute("hidden");
-		return;
-	}
-	const max = top[0].percent;
-	top.forEach((l, n) => {
-		const row = document.createElement("div");
-		row.className = "lang";
-		const name = document.createElement("span");
-		name.textContent = l.name;
-		const c = document.createElement("canvas");
-		c.width = 100;
-		c.height = 7;
-		const pct = document.createElement("span");
-		pct.textContent = `${Math.round(l.percent)}%`;
-		for (const el of [name, c, pct]) row.appendChild(el);
-		langs.appendChild(row);
-		const g = c.getContext("2d")!;
-		const v = (l.percent / max) * 100;
-		g.fillStyle = LANG_COLORS[n % LANG_COLORS.length];
-		for (let y = 0; y < 7; y++)
-			for (let x = 0; x < 100; x++) {
-				const edge = x < v ? 1 : 1 - (x - v) / 6;
-				if (edge > BAYER[(y & 3) * 4 + (x & 3)]) g.fillRect(x, y, 1, 1);
-			}
-	});
 }
 
 // ---------- hero room interaction ----------
@@ -160,9 +123,9 @@ function mountRoom(canvas: HTMLCanvasElement, signal: AbortSignal): Renderer {
 	const place = canvas.dataset.location || "my city";
 	scenes.info = {
 		[ID.monitor]: { name: "Monitor", text: "Selected work, shipped.", go: "#projects", k: "#6ee7c8" },
-		[ID.shelf]: { name: "Bookshelf", text: "Notes on AI, edge infra and shipping.", go: "#writing", k: "#f2b84b" },
-		[ID.rack]: { name: "Homelab rack", text: "Live coding stats from WakaTime.", go: "#stats", k: "#4dff9a" },
-		[ID.board]: { name: "Whiteboard", text: "The stack I build with.", go: "#stack", k: "#9db4ff" },
+		[ID.shelf]: { name: "Bookshelf", text: "Notes on AI, edge infra and shipping.", go: "/notes", k: "#f2b84b" },
+		[ID.rack]: { name: "Homelab rack", text: "Hums all night. Hosts my side projects.", k: "#4dff9a" },
+		[ID.board]: { name: "Whiteboard", text: "Where my career is mapped out.", go: "#experience", k: "#9db4ff" },
 		[ID.window]: { name: "Window", text: `${place}, out there. Say hello.`, go: "#contact", k: "#ffc23d" },
 		[ID.me]: { name: "Ismail", text: "That's me. Ask me anything.", chat: true, k: "#3a5cff" },
 		[ID.cat]: { name: "The cat", text: "Head of QA. Sleeps through every deploy.", k: "#e8923a" },
@@ -201,7 +164,10 @@ function mountRoom(canvas: HTMLCanvasElement, signal: AbortSignal): Renderer {
 		tip.replaceChildren();
 		const strong = document.createElement("strong");
 		strong.textContent = i.name;
-		const text = id === ID.clock ? `It is ${localTime()} here.` : i.text;
+		const text =
+			id === ID.clock ? `It is ${localTime()} here.`
+			: id === ID.monitor && codedThisWeek ? `I've been coding ${codedThisWeek} this week.`
+			: i.text;
 		tip.appendChild(strong);
 		tip.appendChild(document.createTextNode(text + (i.go ? " Click to open →" : i.chat ? " Click to chat →" : "")));
 		const s = stage.getBoundingClientRect();
@@ -224,7 +190,7 @@ function mountRoom(canvas: HTMLCanvasElement, signal: AbortSignal): Renderer {
 
 	const keys = document.getElementById("keys");
 	if (keys)
-		for (const id of [ID.monitor, ID.rack, ID.shelf, ID.board, ID.window, ID.me]) {
+		for (const id of [ID.monitor, ID.board, ID.shelf, ID.window, ID.me]) {
 			const b = document.createElement("button");
 			b.type = "button";
 			b.className = "key";

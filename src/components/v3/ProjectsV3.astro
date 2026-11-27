@@ -7,38 +7,54 @@ interface Props {
 }
 
 const MOBILE_STACKS = /flutter|react native|kotlin|swift|dart/i;
-const cards = Astro.props.projects.slice(0, 4).map((p) => {
+const cards = Astro.props.projects.slice(0, 4).map((p, n) => {
 	const d = p.web_profile.data;
 	return {
+		n: String(n + 1).padStart(2, "0"),
 		title: p.title,
 		desc: p.description,
 		href: `/projects/${d.slug}`,
-		tags: (d.stack ?? []).slice(0, 3),
+		tags: (d.stack ?? []).slice(0, 3).join(" · "),
 		accent: d.accent ?? "",
 		frame: (d.stack ?? []).some((s) => MOBILE_STACKS.test(s)) ? "phone" : "browser",
 	};
 });
+const [lead, ...rest] = cards;
+// 5x5 pixel arrow pointing up-right.
+const arrow = "M1 0h4v1H1zM4 1h1v3H4zM3 1h1v1H3zM2 2h1v1H2zM1 3h1v1H1zM0 4h1v1H0z";
 ---
 
 <section class="obj" id="projects">
-	<SectionHeadV3
-		icon="monitor"
-		label="On the monitor"
-		title="Selected work"
-		lede="Products I designed, built and shipped, from school ERPs to offline-first mobile apps."
-		link={{ href: "/projects", text: "All projects →" }}
-	/>
+	<SectionHeadV3 label="02 · Portfolio" title="Things I shipped" link={{ href: "/projects", text: "All projects →" }} />
 	{
-		cards.length ? (
+		lead ? (
 			<div class="projects">
-				{cards.map((c) => (
-					<a class="card" href={c.href}>
-						<canvas width="80" height="60" data-accent={c.accent} data-frame={c.frame} aria-hidden="true" />
-						<h3>{c.title}</h3>
-						<p>{c.desc}</p>
-						<div class="tags">{c.tags.map((t) => <span>{t}</span>)}</div>
-					</a>
-				))}
+				<a class="card lead" href={lead.href}>
+					<canvas class="notch" width="80" height="60" data-accent={lead.accent} data-frame={lead.frame} aria-hidden="true" />
+					<div class="meta">
+						<span class="label">{lead.n}</span>
+						<div>
+							<h3>{lead.title}</h3>
+							<p>{lead.desc}</p>
+							<span class="tags">{lead.tags}</span>
+						</div>
+						<svg class="arr" viewBox="0 0 5 5" aria-hidden="true"><path d={arrow} /></svg>
+					</div>
+				</a>
+				<div class="rest">
+					{rest.map((c) => (
+						<a class="card row" href={c.href}>
+							<span class="label">{c.n}</span>
+							<canvas class="notch" width="80" height="60" data-accent={c.accent} data-frame={c.frame} aria-hidden="true" />
+							<div>
+								<h3>{c.title}</h3>
+								<p>{c.desc}</p>
+								<span class="tags">{c.tags}</span>
+							</div>
+							<svg class="arr" viewBox="0 0 5 5" aria-hidden="true"><path d={arrow} /></svg>
+						</a>
+					))}
+				</div>
 			</div>
 		) : (
 			<p class="empty">Projects are loading slowly today. <a href="/projects">Open the full list →</a></p>

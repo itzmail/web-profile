@@ -1,0 +1,50 @@
+---
+import SectionHeadV3 from "./SectionHeadV3.astro";
+import type { Experience } from "../../types/index";
+
+interface Props {
+	experiences: Experience[];
+}
+
+// "2024/12 - present" -> "2024 — present", "2024/01 - 2024/12" -> "2024"
+function yearRange(raw: string): string {
+	const [from, to] = raw.split("-").map((p) => p.trim().replace(/\/\d{2}$/, ""));
+	return !to || from === to ? from : `${from} — ${to}`;
+}
+
+const rows = Astro.props.experiences.map((e) => {
+	const d = e.web_profile.data;
+	return {
+		role: e.title,
+		company: d.company,
+		date: yearRange(d.date),
+		summary: e.description.split("\n")[0],
+		accent: /^#[0-9a-f]{6}$/i.test(d.accent) ? d.accent : "",
+	};
+});
+---
+
+<section class="obj" id="experience">
+	<SectionHeadV3 label="01 · Experience" title="Where I've worked" />
+	{
+		rows.length ? (
+			<ol class="exp">
+				{rows.map((r) => (
+					<li>
+						<span class="date">{r.date}</span>
+						<div>
+							<h3>
+								<i style={r.accent ? `--c:${r.accent}` : undefined} aria-hidden="true" />
+								{r.company}
+							</h3>
+							<p class="role">{r.role}</p>
+							<p class="sum">{r.summary}</p>
+						</div>
+					</li>
+				))}
+			</ol>
+		) : (
+			<p class="empty">The timeline is loading slowly today. Ask me in the chat instead.</p>
+		)
+	}
+</section>

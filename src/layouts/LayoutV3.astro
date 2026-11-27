@@ -34,10 +34,9 @@ const socials = (socialsRes ?? [])
 
 const path = Astro.url.pathname;
 const nav = [
+	{ href: "/#experience", label: "experience" },
 	{ href: "/#projects", label: "work" },
-	{ href: "/#stats", label: "stats" },
 	{ href: "/notes", label: "notes", current: path.startsWith("/notes") },
-	{ href: "/#stack", label: "stack" },
 ];
 ---
 
