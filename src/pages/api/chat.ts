@@ -21,6 +21,8 @@ interface PageContext {
 interface ChatRequestBody {
     messages: ChatMessage[];
     pageContext?: PageContext;
+    /** "first-person": the v3 pixel buddy speaks as Ismail himself. */
+    voice?: "first-person";
 }
 
 // Sized so chat + agent KV writes stay under the free plan's 1,000 writes/day.
@@ -121,7 +123,7 @@ async function getChatModel(fallbackEnvModel?: string): Promise<string> {
 
 const FORWARD_TAG = "[FORWARD]";
 
-function buildSystemPrompt(baseContext: string, query: string, pageContext?: PageContext): string {
+function buildSystemPrompt(baseContext: string, query: string, pageContext?: PageContext, firstPerson = false): string {
     const lines = [
         "You are the AI assistant on Ismail Alam's personal website. Ismail is an AI Engineer.",
         "Answer visitor questions about Ismail using the information below.",
@@ -137,6 +139,15 @@ function buildSystemPrompt(baseContext: string, query: string, pageContext?: Pag
         "",
         baseContext,
     ];
+
+    if (firstPerson) {
+        lines.push("");
+        lines.push("[VOICE]");
+        lines.push(
+            "Speak as Ismail himself, in the first person (\"I\" in English, \"aku\" in Indonesian), casual and warm, like chatting with a visitor at your desk.",
+            "Use 1-3 short sentences, plain text, no markdown. Every rule above still applies, including the special case tag."
+        );
+    }
 
     if (pageContext) {
         lines.push("");
@@ -225,7 +236,12 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
         getChatModel(env.OPENROUTER_MODEL),
         buildBaseContext(),
     ]);
-    const systemPrompt = buildSystemPrompt(baseContext, lastMessage.content, pageContext);
+    const systemPrompt = buildSystemPrompt(
+        baseContext,
+        lastMessage.content,
+        pageContext,
+        body?.voice === "first-person"
+    );
 
     let upstream: Response;
     try {
