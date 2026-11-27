@@ -1,0 +1,138 @@
+---
+import "../styles/v3.css";
+import { ClientRouter } from "astro:transitions";
+import { apiFetch } from "../utils/api";
+import type { ApiSettings, ApiSocial } from "../types/index";
+
+interface Props {
+	title?: string;
+	description?: string;
+	canonicalURL?: string;
+	jsonLd?: Record<string, unknown>;
+	/** Pass when the page already fetched them, to skip a second API round trip. */
+	settings?: ApiSettings | null;
+	socials?: ApiSocial[] | null;
+}
+
+const {
+	title = "Ismail Alam — Systems & Fullstack Engineer",
+	description = "Fullstack & AI Systems Engineer building high-throughput backend services, edge decision loops, and resilient web systems.",
+	canonicalURL = new URL(Astro.url.pathname, "https://itsmail.dev").toString(),
+	jsonLd,
+} = Astro.props;
+
+const [settingsRes, socialsRes] = await Promise.all([
+	Astro.props.settings !== undefined ? Astro.props.settings : apiFetch<ApiSettings>("/settings"),
+	Astro.props.socials !== undefined ? Astro.props.socials : apiFetch<ApiSocial[]>("/socials"),
+]);
+const email = settingsRes?.profile_email;
+const isAvailable = settingsRes?.available_for_work === "true" || settingsRes?.available_for_work === "1";
+const socials = (socialsRes ?? [])
+	.map((s) => ({ title: s.title, href: s.web_profile?.data?.href ?? "" }))
+	.filter((s) => /^https?:\/\//i.test(s.href))
+	.slice(0, 3);
+
+const path = Astro.url.pathname;
+const nav = [
+	{ href: "/#projects", label: "work" },
+	{ href: "/#stats", label: "stats" },
+	{ href: "/notes", label: "notes", current: path.startsWith("/notes") },
+	{ href: "/#stack", label: "stack" },
+];
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<script is:inline>
+			(function () {
+				try {
+					var t = localStorage.getItem("theme");
+					if (t === "light" || t === "dark") document.documentElement.setAttribute("data-theme", t);
+				} catch (e) {}
+			})();
+		</script>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+		<link rel="icon" href="/favicon.ico" sizes="32x32" />
+		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		<meta name="author" content="Ismail Alam" />
+		<link rel="canonical" href={canonicalURL} />
+		{jsonLd && <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />}
+		<link rel="preconnect" href="https://fonts.googleapis.com" />
+		<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+		<link
+			rel="stylesheet"
+			href="https://fonts.googleapis.com/css2?family=Jersey+10&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap"
+		/>
+		<ClientRouter />
+	</head>
+	<body class="v3">
+		<canvas class="sky" id="sky" aria-hidden="true" transition:persist></canvas>
+
+		<div class="wrap">
+			<header class="bar">
+				<a class="logo" href="/"><i></i>itsmail</a>
+				<nav aria-label="Primary navigation">
+					{nav.map((n) => <a href={n.href} aria-current={n.current ? "page" : undefined}>{n.label}</a>)}
+					<button class="lights" type="button" data-lights><b></b><span id="lightsLabel">Lights off</span></button>
+				</nav>
+			</header>
+			<slot />
+		</div>
+
+		<footer id="contact">
+			<canvas
+				class="city"
+				id="city"
+				width="320"
+				height="160"
+				role="img"
+				aria-label="Pixel art of my block at dusk with a monument behind it; one window is lit and I am on the roof flying a kite."
+			></canvas>
+			<div class="wrap">
+				<div class="foot">
+					<div>
+						<span class="label">That's me on the roof · click to chat</span>
+						<h2>The lamp is still on.</h2>
+						<p>
+							{isAvailable
+								? "Open to full-time roles and freelance builds. Tell me what you are making and I will reply within a day."
+								: "Heads down on current work, but always happy to talk shop. Say hi and I will reply when I can."}
+						</p>
+					</div>
+					<div class="links">
+						<button class="btn primary" type="button" data-open-chat>Start a conversation</button>
+						{email && <a class="btn" href={`mailto:${email}`}>Email</a>}
+						{socials.map((s) => <a class="btn" href={s.href} target="_blank" rel="noopener noreferrer">{s.title} ↗</a>)}
+					</div>
+				</div>
+				<div class="legal">
+					<span>© {new Date().getFullYear()} Ismail Alam</span>
+					<span><a href="/tools">tools</a> · <a href="/?v=2">v2</a> · Rendered from code, one pixel at a time</span>
+				</div>
+			</div>
+		</footer>
+
+		<button class="buddy" id="buddy" type="button" aria-label="Ask Ismail's assistant (⌘K)" transition:persist>
+			<canvas id="buddyC" width="20" height="26"></canvas>
+		</button>
+		<div class="bubble" id="bubble" role="status" aria-live="polite" hidden transition:persist></div>
+		<section class="chat" id="chat" aria-label="Ask Ismail" hidden transition:persist>
+			<header><span>ask_ismail</span><button type="button" id="chatClose" aria-label="Close chat">×</button></header>
+			<div class="log" id="log" aria-live="polite"></div>
+			<div class="sugg" id="sugg"></div>
+			<form id="chatForm">
+				<label class="sr-only" for="chatInput">Your question</label>
+				<input id="chatInput" autocomplete="off" maxlength="1000" />
+				<button type="submit">Send</button>
+			</form>
+		</section>
+
+		<script>
+			import "../scripts/v3/main";
+		</script>
+	</body>
+</html>

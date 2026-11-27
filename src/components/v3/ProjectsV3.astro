@@ -1,0 +1,47 @@
+---
+import SectionHeadV3 from "./SectionHeadV3.astro";
+import type { ApiProject } from "../../types/index";
+
+interface Props {
+	projects: ApiProject[];
+}
+
+const MOBILE_STACKS = /flutter|react native|kotlin|swift|dart/i;
+const cards = Astro.props.projects.slice(0, 4).map((p) => {
+	const d = p.web_profile.data;
+	return {
+		title: p.title,
+		desc: p.description,
+		href: `/projects/${d.slug}`,
+		tags: (d.stack ?? []).slice(0, 3),
+		accent: d.accent ?? "",
+		frame: (d.stack ?? []).some((s) => MOBILE_STACKS.test(s)) ? "phone" : "browser",
+	};
+});
+---
+
+<section class="obj" id="projects">
+	<SectionHeadV3
+		icon="monitor"
+		label="On the monitor"
+		title="Selected work"
+		lede="Products I designed, built and shipped, from school ERPs to offline-first mobile apps."
+		link={{ href: "/projects", text: "All projects →" }}
+	/>
+	{
+		cards.length ? (
+			<div class="projects">
+				{cards.map((c) => (
+					<a class="card" href={c.href}>
+						<canvas width="80" height="60" data-accent={c.accent} data-frame={c.frame} aria-hidden="true" />
+						<h3>{c.title}</h3>
+						<p>{c.desc}</p>
+						<div class="tags">{c.tags.map((t) => <span>{t}</span>)}</div>
+					</a>
+				))}
+			</div>
+		) : (
+			<p class="empty">Projects are loading slowly today. <a href="/projects">Open the full list →</a></p>
+		)
+	}
+</section>

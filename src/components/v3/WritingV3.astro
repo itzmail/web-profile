@@ -1,0 +1,37 @@
+---
+import SectionHeadV3 from "./SectionHeadV3.astro";
+import type { PostListItem } from "../../types/index";
+
+interface Props {
+	posts: PostListItem[];
+}
+
+const posts = Astro.props.posts.slice(0, 4);
+---
+
+<section class="obj" id="writing">
+	<SectionHeadV3
+		icon="shelf"
+		label="On the shelf"
+		title="Notes & writing"
+		lede="AI in real workflows, edge infrastructure, and lessons from shipping."
+		link={{ href: "/notes", text: "All notes →" }}
+	/>
+	{
+		posts.length ? (
+			<ul class="notes">
+				{posts.map((p) => (
+					<li>
+						<a href={`/notes/${p.slug}`}>
+							<time datetime={p.published_at}>{p.published_at.slice(0, 10)}</time>
+							<span class="t">{p.title}</span>
+							<span class="m">{p.reading_time ? `${p.reading_time} min` : ""}</span>
+						</a>
+					</li>
+				))}
+			</ul>
+		) : (
+			<p class="empty">Nothing on the shelf yet. The first note is in draft.</p>
+		)
+	}
+</section>
