@@ -77,6 +77,7 @@ export interface ExperienceWebProfile {
     accent: string;
     company: string;
     logo_url?: string | null;
+    website?: string | null;
 }
 
 export interface Experience {

@@ -5,14 +5,15 @@ interface Props {
 	experiences: Experience[];
 }
 
-// One entry per company, in API order (latest first). The logo comes from any of its roles.
-const byCompany = new Map<string, { name: string; accent: string; logo: string }>();
+// One entry per company, in API order (latest first). Logo and website come from any of its roles.
+const byCompany = new Map<string, { name: string; accent: string; logo: string; website: string }>();
 for (const e of Astro.props.experiences) {
 	const d = e.web_profile.data;
 	if (!d.company) continue;
-	const c = byCompany.get(d.company) ?? { name: d.company, accent: "", logo: "" };
+	const c = byCompany.get(d.company) ?? { name: d.company, accent: "", logo: "", website: "" };
 	if (!c.accent && /^#[0-9a-f]{6}$/i.test(d.accent)) c.accent = d.accent;
 	if (!c.logo && d.logo_url && /^https?:\/\//i.test(d.logo_url)) c.logo = d.logo_url;
+	if (!c.website && d.website && /^https?:\/\//i.test(d.website)) c.website = d.website;
 	byCompany.set(d.company, c);
 }
 const companies = [...byCompany.values()];
@@ -23,18 +24,23 @@ const companies = [...byCompany.values()];
 		<section class="worked" id="experience">
 			<h2>Worked with teams like:</h2>
 			<ul>
-				{companies.map((c) => (
-					<li title={c.name}>
-						{c.logo ? (
-							<img src={c.logo} alt={c.name} loading="lazy" decoding="async" />
-						) : (
-							<>
-								<i style={c.accent ? `--c:${c.accent}` : undefined} aria-hidden="true" />
-								{c.name}
-							</>
-						)}
-					</li>
-				))}
+				{companies.map((c) => {
+					const Tag = c.website ? "a" : "span";
+					return (
+						<li title={c.name}>
+							<Tag href={c.website || undefined} target={c.website ? "_blank" : undefined} rel={c.website ? "noopener" : undefined}>
+								{c.logo ? (
+									<img src={c.logo} alt={c.name} loading="lazy" decoding="async" />
+								) : (
+									<>
+										<i style={c.accent ? `--c:${c.accent}` : undefined} aria-hidden="true" />
+										{c.name}
+									</>
+								)}
+							</Tag>
+						</li>
+					);
+				})}
 			</ul>
 		</section>
 	)
