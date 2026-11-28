@@ -30,7 +30,8 @@ const email = me.email;
 const socials = (socialsRes ?? [])
 	.map((s) => ({ title: s.title, href: s.web_profile?.data?.href ?? "" }))
 	.filter((s) => /^https?:\/\//i.test(s.href))
-	.slice(0, 3);
+	.slice(0, 3)
+	.map((s) => ({ ...s, host: new URL(s.href).hostname.replace(/^www\./, "") }));
 
 const path = Astro.url.pathname;
 const nav = [
@@ -93,19 +94,23 @@ const nav = [
 		<footer id="contact">
 			<div class="wrap">
 				<div class="dither"></div>
+				<section class="talk" aria-labelledby="talk-h">
+					<div class="talk-copy">
+						<h2 id="talk-h">Let's talk</h2>
+						<p>Got a project, a role or just a question? Pick one and I'll get back to you.</p>
+					</div>
+					<ul class="menu" aria-label="Contact options">
+						{email && <li><a href={`mailto:${email}`}><b>Email</b><span>{email}</span></a></li>}
+						{socials.map((s) => <li><a href={s.href} target="_blank" rel="noopener noreferrer"><b>{s.title} ↗</b><span>{s.host}</span></a></li>)}
+					</ul>
+				</section>
 				<div class="room" tabindex="0" role="group" aria-label="A little 3D room of my day: coding at the desk, lifting, gaming, reading in bed and playing with the cat. Click things in the room, or press Enter to hear from mini-me.">
 					<div class="room-in">
 						<canvas id="room" width="392" height="104"></canvas>
 						<p class="room-say" role="status" aria-live="polite" hidden></p>
 					</div>
 				</div>
-				<div class="reach">
-					<span class="hint">Poke around the room, or reach the real me:</span>
-					<div class="links">
-						{email && <a class="chip notch" href={`mailto:${email}`}>Email</a>}
-						{socials.map((s) => <a class="chip notch" href={s.href} target="_blank" rel="noopener noreferrer">{s.title} ↗</a>)}
-					</div>
-				</div>
+				<span class="hint">Or poke around the room and say hi to mini-me.</span>
 				<p class="legal">
 					© {new Date().getFullYear()} {me.name} · <a href="/notes">Notes</a> · <a href="/certificates">Certificates</a> · <a href="/tools">Tools</a> · <a href="/?v=2">v2</a>
 				</p>

@@ -133,9 +133,23 @@ body.v3 {
 .room canvas { display: block; width: 100%; aspect-ratio: 392 / 104; image-rendering: pixelated; image-rendering: crisp-edges; filter: drop-shadow(0 6px 0 color-mix(in srgb, var(--ink) 14%, transparent)); }
 .room-say { position: absolute; margin: 0; transform: translate(-50%, calc(-100% - 6px)); max-width: 240px; width: max-content; background: var(--surface); color: var(--ink); border: 2px solid var(--ink); box-shadow: 3px 3px 0 var(--ink); padding: 6px 9px; font: 500 12px/1.35 var(--mono); pointer-events: none; }
 .room-say.below { transform: translate(-50%, 10px); }
-.reach { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: center; }
-.links { display: flex; gap: 6px; flex-wrap: wrap; }
-.links .chip { background: var(--surface); }
+/* "Let's talk": the contact links as an RPG choice box, above the room so "Get in touch" lands on it. */
+.talk { margin-top: 32px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 24px 40px; align-items: center; }
+.talk-copy { display: grid; gap: 12px; min-width: 0; }
+.talk h2 { margin: 0; font: 400 clamp(48px, 7vw, 72px)/.85 var(--display); color: var(--accent); }
+.talk p { margin: 0; max-width: 40ch; color: var(--muted); font-size: 17px; }
+.menu { list-style: none; margin: 0; padding: 6px; background: var(--surface); border: 3px solid var(--ink); box-shadow: 6px 6px 0 var(--ink); }
+.menu li + li { border-top: 2px dashed var(--soft); }
+.menu a { position: relative; display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 12px 14px 12px 34px; color: var(--ink); text-decoration: none; font: 500 15px var(--mono); }
+.menu a span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; }
+.menu a::before { content: "▶"; position: absolute; left: 12px; color: var(--accent); opacity: 0; }
+.menu a:hover, .menu a:focus-visible { background: var(--bg); outline: none; }
+.menu a:hover b, .menu a:focus-visible b { color: var(--accent); }
+.menu a:hover::before, .menu a:focus-visible::before,
+.menu:not(:hover):not(:focus-within) li:first-child a::before { opacity: 1; animation: blink 1s steps(1) infinite; }
+/* Arriving via "Get in touch" (#contact) shakes the box once so the eye finds it. */
+footer:target .menu { animation: shake .12s steps(2) 5; }
+@media (max-width: 720px) { .talk { grid-template-columns: minmax(0, 1fr); } }
 .legal { margin: 8px 0 0; text-align: center; font: 500 12px var(--mono); color: var(--muted); }
 .legal a:hover { color: var(--ink); }
 
