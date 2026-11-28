@@ -1,0 +1,16 @@
+---
+/**
+ * Pixel me at the writing desk. The monitor is real HTML so the typed title stays crisp;
+ * scripts/v3/notes.ts types the latest note's title, or the one the visitor points at.
+ */
+---
+
+<div class="desk" aria-hidden="true">
+	<div class="mon">
+		<div class="mon-bar"><i></i><i></i><i></i><span>~/notes</span></div>
+		<p class="mon-cmd">$ vim <span data-mon-file></span></p>
+		<p class="mon-title"># <span data-mon-title></span><span class="mon-cur"></span></p>
+		<p class="mon-meta" data-mon-meta></p>
+	</div>
+	<canvas id="desk" width="96" height="44"></canvas>
+</div>

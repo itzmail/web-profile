@@ -1,0 +1,108 @@
+---
+import LayoutV3 from "../../../layouts/LayoutV3.astro";
+import { apiFetch } from "../../../utils/api";
+import { profileOf } from "../../../utils/profile";
+import { PROJECT_TYPES, initialsOf, projectOf } from "../../../utils/project";
+import { imageResizer } from "../../../utils/image";
+import type { ApiProject, ApiSettings } from "../../../types/index";
+
+const [raw, settings] = await Promise.all([apiFetch<ApiProject[]>("/projects"), apiFetch<ApiSettings>("/settings")]);
+const projects = (raw ?? []).map(projectOf);
+const me = profileOf(settings);
+const site = me.site || Astro.url.origin;
+
+// Grid in shelf order: production first, then client work, side projects, open source.
+const types = PROJECT_TYPES.filter(([type]) => projects.some((p) => p.type === type));
+const ordered = types.flatMap(([type]) => projects.filter((p) => p.type === type));
+const labelOf = (type: string) => PROJECT_TYPES.find(([t]) => t === type)?.[1] ?? "";
+const sized = await imageResizer(ordered.find((p) => p.images[0])?.images[0]);
+// Pick dark label text whenever it out-contrasts white on the project accent (WCAG luminance).
+const isLight = (hex: string) => {
+	if (!hex) return false;
+	const [r, g, b] = [1, 3, 5].map((i) => {
+		const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+		return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+	});
+	const L = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+	return (L + 0.05) / 0.06 > 1.05 / (L + 0.05);
+};
+---
+
+<LayoutV3
+	title={["Projects", me.name].filter(Boolean).join(" — ")}
+	description={projects[0]?.desc ?? me.bio}
+	canonicalURL={`${site}/projects`}
+	settings={settings}
+>
+	<main class="arcade">
+		<header class="notes-intro">
+			<h1>Projects</h1>
+			<p class="lede">{projects.length} {projects.length === 1 ? "cartridge" : "cartridges"} to pick from. Choose one to load it.</p>
+			{
+				types.length > 1 && (
+					<div class="stickies" role="group" aria-label="Filter projects by type">
+						<button type="button" class="sticky" data-type="" aria-pressed="true">all</button>
+						{types.map(([type, label]) => (
+							<button type="button" class="sticky" data-type={type} aria-pressed="false">
+								{label}
+							</button>
+						))}
+					</div>
+				)
+			}
+		</header>
+
+		{
+			ordered.length ? (
+				<ul class="pgrid">
+					{ordered.map((p, i) => (
+						<li data-type={p.type}>
+							<a class="pcard" href={`/projects/${p.slug}`} data-title={p.title} style={p.accent ? `--c:${p.accent}` : undefined}>
+								<span class={`pcard-top${isLight(p.accent) ? " light" : ""}`} aria-hidden="true">
+									<b>{initialsOf(p.title)}</b>
+									<span>{labelOf(p.type)}</span>
+								</span>
+								<span class="pcard-shot">
+									{p.images[0] ? (
+										<img
+											src={sized(p.images[0], 640)}
+											alt=""
+											width="400"
+											height="250"
+											loading={i ? "lazy" : "eager"}
+											fetchpriority={i ? undefined : "high"}
+											decoding="async"
+										/>
+									) : (
+										<canvas width="80" height="60" data-thumb data-accent={p.accent} data-frame={p.frame} />
+									)}
+								</span>
+								<span class="pcard-body">
+									<strong>{p.title}</strong>
+									{p.desc && <span class="pcard-desc">{p.desc}</span>}
+									{p.stack.length > 0 && (
+										<span class="pcard-stack">
+											{p.stack.slice(0, 4).map((s) => (
+												<i>{s}</i>
+											))}
+										</span>
+									)}
+								</span>
+							</a>
+						</li>
+					))}
+				</ul>
+			) : (
+				<p class="empty">The cartridges are taking a while to load. Try again in a bit.</p>
+			)
+		}
+
+		<div class="loader" role="status" aria-live="polite" hidden>
+			<p class="loader-label">LOADING <span data-loader-name></span><span class="loader-dots">...</span></p>
+			<div class="loader-track">
+				<canvas width="8" height="12" aria-hidden="true"></canvas>
+				<span class="loader-fill"></span>
+			</div>
+		</div>
+	</main>
+</LayoutV3>

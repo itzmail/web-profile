@@ -1,0 +1,82 @@
+---
+import LayoutV3 from "../../../layouts/LayoutV3.astro";
+import DeskScene from "../../../components/v3/DeskScene.astro";
+import CoffeeCups from "../../../components/v3/CoffeeCups.astro";
+import { apiFetch } from "../../../utils/api";
+import { profileOf } from "../../../utils/profile";
+import type { ApiSettings, PaginatedResponse, PostListItem } from "../../../types/index";
+
+const [rawPosts, settings] = await Promise.all([
+	apiFetch<PaginatedResponse<PostListItem> | PostListItem[]>("/posts"),
+	apiFetch<ApiSettings>("/settings"),
+]);
+const posts: PostListItem[] = Array.isArray(rawPosts) ? rawPosts : (rawPosts?.data ?? []);
+const me = profileOf(settings);
+const site = me.site || Astro.url.origin;
+
+// Every tag in use, most used first.
+const counts = new Map<string, number>();
+posts.forEach((p) => (p.tags ?? []).forEach((t) => counts.set(t, (counts.get(t) ?? 0) + 1)));
+const tags = [...counts.entries()].sort((a, b) => b[1] - a[1]).map(([t]) => t);
+
+const fmt = (iso: string) => {
+	const d = new Date(iso);
+	return isNaN(d.getTime()) ? "" : d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+};
+---
+
+<LayoutV3
+	title={["Notes", me.name].filter(Boolean).join(" — ")}
+	description={posts[0]?.excerpt ?? me.bio}
+	canonicalURL={`${site}/notes`}
+	settings={settings}
+>
+	<main class="notes">
+		<header class="notes-head">
+			<div class="notes-intro">
+				<h1>Notes</h1>
+				<p class="lede">{posts.length} {posts.length === 1 ? "note" : "notes"} so far. Pick a sticky to filter.</p>
+				{
+					tags.length > 0 && (
+						<div class="stickies" role="group" aria-label="Filter notes by tag">
+							<button type="button" class="sticky" data-tag="" aria-pressed="true">all</button>
+							{tags.map((t) => (
+								<button type="button" class="sticky" data-tag={t} aria-pressed="false">
+									{t}
+								</button>
+							))}
+						</div>
+					)
+				}
+			</div>
+			<DeskScene />
+		</header>
+
+		{
+			posts.length ? (
+				<ol class="note-list">
+					{posts.map((p) => (
+						<li
+							data-tags={(p.tags ?? []).join("|")}
+							data-title={p.title}
+							data-file={`${p.slug}.md`}
+							data-meta={[fmt(p.published_at), ...(p.tags ?? []).map((t) => `#${t}`)].filter(Boolean).join("  ")}
+						>
+							<a href={`/notes/${p.slug}`}>
+								<time datetime={p.published_at}>{fmt(p.published_at)}</time>
+								<span class="note-main">
+									<span class="note-title">{p.title}</span>
+									{p.excerpt && <span class="note-ex">{p.excerpt}</span>}
+								</span>
+								<CoffeeCups minutes={p.reading_time} />
+							</a>
+						</li>
+					))}
+				</ol>
+			) : (
+				<p class="empty">The notes are taking a while to load. Try again in a bit.</p>
+			)
+		}
+		<p class="empty" data-no-match hidden>No notes with that tag yet.</p>
+	</main>
+</LayoutV3>

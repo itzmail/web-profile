@@ -1,0 +1,90 @@
+---
+import { marked } from "marked";
+import LayoutV3 from "../../../layouts/LayoutV3.astro";
+import CoffeeCups from "../../../components/v3/CoffeeCups.astro";
+import { apiFetch } from "../../../utils/api";
+import { profileOf } from "../../../utils/profile";
+import { embedVideoLinks } from "../../../utils/videoEmbed";
+import { addImageDimensions, getImageSize } from "../../../utils/imageSize";
+import { imageResizer, lightenArticle } from "../../../utils/image";
+import type { ApiSettings, Post } from "../../../types/index";
+
+const { slug } = Astro.params;
+const [post, settings] = await Promise.all([
+	apiFetch<Post>(`/posts/${encodeURIComponent(slug ?? "")}`),
+	apiFetch<ApiSettings>("/settings"),
+]);
+if (!post) return Astro.redirect("/404");
+
+// Same rendering as the v2 notes page: the body is my own Markdown from my-data.
+const [rawHtml, cover, sized] = await Promise.all([
+	post.body ? addImageDimensions(await marked(embedVideoLinks(post.body))) : Promise.resolve(""),
+	post.cover_image ? getImageSize(post.cover_image) : Promise.resolve(null),
+	imageResizer(post.cover_image ?? undefined),
+]);
+const html = lightenArticle(rawHtml, sized);
+
+const me = profileOf(settings);
+const site = me.site || Astro.url.origin;
+const desc = post.meta_description ?? post.excerpt ?? "";
+const date = new Date(post.published_at);
+const when = isNaN(date.getTime())
+	? ""
+	: date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+
+const jsonLd = {
+	"@context": "https://schema.org",
+	"@type": "BlogPosting",
+	headline: post.title,
+	description: desc,
+	datePublished: post.published_at,
+	...(me.fullName && { author: { "@type": "Person", name: me.fullName } }),
+	...(post.cover_image && { image: post.cover_image }),
+};
+---
+
+<LayoutV3
+	title={[post.meta_title ?? post.title, me.name].filter(Boolean).join(" — ")}
+	description={desc}
+	canonicalURL={`${site}/notes/${post.slug || slug}`}
+	jsonLd={jsonLd}
+	settings={settings}
+>
+	<!-- reading progress: pixel me walks along the bar and cheers at the end -->
+	<div class="readbar" id="readbar" aria-hidden="true">
+		<div class="readbar-fill"></div>
+		<canvas width="8" height="12"></canvas>
+	</div>
+
+	<main class="note">
+		<header class="note-head">
+			<a class="back" href="/notes">← all notes</a>
+			<h1>{post.title}</h1>
+			<div class="note-meta">
+				{when && <time datetime={post.published_at}>{when}</time>}
+				<CoffeeCups minutes={post.reading_time} />
+			</div>
+			{
+				post.tags?.length > 0 && (
+					<div class="stickies">
+						{post.tags.map((t) => (
+							<a class="sticky" href={`/notes?tag=${encodeURIComponent(t)}`}>
+								{t}
+							</a>
+						))}
+					</div>
+				)
+			}
+		</header>
+
+		{
+			post.cover_image && (
+				<img class="note-cover notch" src={sized(post.cover_image, 1200)} alt="" width={cover?.width} height={cover?.height} fetchpriority="high" decoding="async" />
+			)
+		}
+
+		<article class="prose" id="article" set:html={html} />
+
+		<a class="btn notch" href="/notes">← Back to all notes</a>
+	</main>
+</LayoutV3>

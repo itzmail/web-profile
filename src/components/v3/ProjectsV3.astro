@@ -1,60 +1,48 @@
 ---
-import SectionHeadV3 from "./SectionHeadV3.astro";
 import type { ApiProject } from "../../types/index";
+import { frameOf } from "../../utils/project";
+import { imageResizer } from "../../utils/image";
 
 interface Props {
 	projects: ApiProject[];
 }
 
-const MOBILE_STACKS = /flutter|react native|kotlin|swift|dart/i;
-const cards = Astro.props.projects.slice(0, 4).map((p, n) => {
+const cards = Astro.props.projects.map((p) => {
 	const d = p.web_profile.data;
 	return {
-		n: String(n + 1).padStart(2, "0"),
 		title: p.title,
 		desc: p.description,
 		href: `/projects/${d.slug}`,
 		tags: (d.stack ?? []).slice(0, 3).join(" · "),
 		accent: d.accent ?? "",
-		frame: (d.stack ?? []).some((s) => MOBILE_STACKS.test(s)) ? "phone" : "browser",
+		frame: frameOf(d.stack ?? []),
+		// Real screenshot when the API has one; otherwise a painted pixel thumbnail.
+		thumb: d.cover_image || d.images?.[0] || "",
 	};
 });
-const [lead, ...rest] = cards;
-// 5x5 pixel arrow pointing up-right.
-const arrow = "M1 0h4v1H1zM4 1h1v3H4zM3 1h1v1H3zM2 2h1v1H2zM1 3h1v1H1zM0 4h1v1H0z";
+const sized = await imageResizer(cards.find((c) => c.thumb)?.thumb);
 ---
 
-<section class="obj" id="projects">
-	<SectionHeadV3 label="02 · Portfolio" title="Things I shipped" link={{ href: "/projects", text: "All projects →" }} />
+<section class="work" id="projects">
+	<div class="work-head">
+		<h2>Projects</h2>
+		<a href="/projects">All projects →</a>
+	</div>
 	{
-		lead ? (
-			<div class="projects">
-				<a class="card lead" href={lead.href}>
-					<canvas class="notch" width="80" height="60" data-accent={lead.accent} data-frame={lead.frame} aria-hidden="true" />
-					<div class="meta">
-						<span class="label">{lead.n}</span>
-						<div>
-							<h3>{lead.title}</h3>
-							<p>{lead.desc}</p>
-							<span class="tags">{lead.tags}</span>
-						</div>
-						<svg class="arr" viewBox="0 0 5 5" aria-hidden="true"><path d={arrow} /></svg>
-					</div>
-				</a>
-				<div class="rest">
-					{rest.map((c) => (
-						<a class="card row" href={c.href}>
-							<span class="label">{c.n}</span>
-							<canvas class="notch" width="80" height="60" data-accent={c.accent} data-frame={c.frame} aria-hidden="true" />
-							<div>
-								<h3>{c.title}</h3>
-								<p>{c.desc}</p>
-								<span class="tags">{c.tags}</span>
-							</div>
-							<svg class="arr" viewBox="0 0 5 5" aria-hidden="true"><path d={arrow} /></svg>
-						</a>
-					))}
-				</div>
+		cards.length ? (
+			<div class="grid">
+				{cards.map((c) => (
+					<a class="card" href={c.href}>
+						{c.thumb ? (
+							<img class="thumb notch" src={sized(c.thumb, 640)} alt="" width="400" height="300" loading="lazy" decoding="async" />
+						) : (
+							<canvas class="thumb notch" width="80" height="60" data-accent={c.accent} data-frame={c.frame} aria-hidden="true" />
+						)}
+						<h3>{c.title}</h3>
+						<p>{c.desc}</p>
+						<span class="tags">{c.tags}</span>
+					</a>
+				))}
 			</div>
 		) : (
 			<p class="empty">Projects are loading slowly today. <a href="/projects">Open the full list →</a></p>

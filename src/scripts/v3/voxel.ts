@@ -1,152 +1,185 @@
-import { BAYER, mul, type Palette, type RGB } from "./palette";
+import { BAYER, type RGB } from "./palette";
 
-/** Per-pixel face shader: (u, v) along the face, (um, vm) its size. */
-export type Shader = (u: number, v: number, um: number, vm: number) => RGB;
+/**
+ * Tiny software voxel renderer for a long, shallow diorama.
+ * World axes: x runs along the room, y toward the viewer (0 = back wall), z up.
+ * Projection: screen x = x - y/2, screen y = y/2 - z, so a box shows its top, front (+y) and right (+x) faces.
+ */
+
+/** Per-pixel face shader: (u, v) along the face, (um, vm) its size; null leaves the pixel to whatever is behind. */
+export type Shader = (u: number, v: number, um: number, vm: number) => RGB | null;
 export type Face = RGB | Shader;
 
-export interface BoxSpec {
+export interface Box {
 	x: number;
 	y: number;
 	z: number;
 	w: number;
 	d: number;
 	h: number;
-	/** Base color for every face; t/l/r override per face. */
-	c?: Face;
+	/** Base color for every face; t (top), f (front), s (side) override per face. */
+	c: Face;
 	t?: Face;
-	l?: Face;
-	r?: Face;
+	f?: Face;
+	s?: Face;
+	/** Click target id, 0 for none. */
 	id?: number;
-	/** Edge color, or false for no outline. Defaults to the palette line color. */
-	line?: RGB | false;
-	step?: number;
+	/** Glowing surfaces ignore the room's lighting. */
+	emit?: boolean;
+	/** Darken the box's edges. */
+	line?: boolean;
 }
 
-/** Mutable shading flags a shader may set for the pixel it returns. */
-export interface ShadeState {
-	id: number;
-	emit: boolean;
+export interface Light {
+	x: number;
+	y: number;
+	z: number;
+	r: number;
+	c: RGB;
 }
 
-export type BoxFn = (o: BoxSpec) => void;
-export type PlotFn = (X: number, Y: number, Z: number, c: RGB, id: number, emit: boolean) => void;
-export type DrawFn = (box: BoxFn, plot: PlotFn, S: ShadeState, t: number, p: Palette) => void;
+export interface Lighting {
+	amb: number;
+	lights: Light[];
+}
 
 export interface Renderer {
-	frame: (time: number, p: Palette, draw: DrawFn, hover: number) => void;
-	idAt: (x: number, y: number) => number;
 	W: number;
 	H: number;
+	/** Start a frame from scratch. */
+	clear: (l: Lighting) => void;
+	/** Save the current frame as the static background. */
+	snapshot: () => void;
+	/** Start a frame from the saved background. */
+	restore: (l: Lighting) => void;
+	box: (b: Box) => void;
+	/** Paint a screen-space pixel on top of everything (particles, glyphs). */
+	pixel: (x: number, y: number, c: RGB) => void;
+	project: (x: number, y: number, z: number) => [number, number];
+	present: (hover: number, hi: RGB) => void;
+	idAt: (x: number, y: number) => number;
 }
 
-/**
- * Tiny isometric voxel renderer. World axes: x and y on the floor, z up.
- * The viewer looks along (-1,-1,-1), so depth = x+y+z.
- */
-export function renderer(canvas: HTMLCanvasElement, OX: number, OY: number): Renderer {
+const pack = (r: number, g: number, b: number) =>
+	(0xff000000 | (Math.min(255, b) << 16) | (Math.min(255, g) << 8) | Math.min(255, r)) >>> 0;
+
+export function createRenderer(canvas: HTMLCanvasElement, OX: number, OY: number): Renderer | null {
+	const ctx = canvas.getContext("2d");
+	if (!ctx) return null;
+	const g: CanvasRenderingContext2D = ctx;
 	const W = canvas.width;
 	const H = canvas.height;
-	const ctx = canvas.getContext("2d")!;
-	const img = ctx.createImageData(W, H);
+	const img = g.createImageData(W, H);
 	const buf = new Uint32Array(img.data.buffer);
 	const depth = new Float32Array(W * H);
 	const ids = new Uint8Array(W * H);
-	const S: ShadeState = { id: 0, emit: false };
-	let pal: Palette;
+	const baseBuf = new Uint32Array(W * H);
+	const baseDepth = new Float32Array(W * H);
+	const baseIds = new Uint8Array(W * H);
+	let lit: Lighting = { amb: 1, lights: [] };
 
-	const plot: PlotFn = (X, Y, Z, c, id, emit) => {
-		const sx = Math.round(OX + X - Y);
-		const sy = Math.round(OY + (X + Y) / 2 - Z);
+	function plot(X: number, Y: number, Z: number, c: RGB, id: number, emit: boolean): void {
+		const sx = Math.round(OX + X - Y / 2);
+		const sy = Math.round(OY + Y / 2 - Z);
 		if (sx < 0 || sy < 0 || sx >= W || sy >= H) return;
 		const i = sy * W + sx;
-		const d = X + Y + Z;
+		const d = X / 2 + Y + Z / 2;
 		if (d < depth[i] - 0.01) return;
 		depth[i] = d;
 		ids[i] = id;
-		let r = c[0];
-		let g = c[1];
-		let b = c[2];
-		if (!emit) {
-			r *= pal.amb;
-			g *= pal.amb;
-			b *= pal.amb;
-			for (const L of pal.lights) {
-				const dx = X - L.p[0];
-				const dy = Y - L.p[1];
-				const dz = Z - L.p[2];
-				const f = 1 - Math.sqrt(dx * dx + dy * dy + dz * dz) / L.r;
+		let [r, gg, b] = c;
+		if (!emit && (lit.amb !== 1 || lit.lights.length)) {
+			r *= lit.amb;
+			gg *= lit.amb;
+			b *= lit.amb;
+			for (const L of lit.lights) {
+				const f = 1 - Math.hypot(X - L.x, Y - L.y, Z - L.z) / L.r;
 				if (f <= 0) continue;
 				// Ordered dithering keeps the falloff in crisp pixel bands.
-				const q = Math.floor(f * 4 + BAYER[(sy & 3) * 4 + (sx & 3)]) / 4;
-				r += L.c[0] * L.s * q * 0.55;
-				g += L.c[1] * L.s * q * 0.55;
-				b += L.c[2] * L.s * q * 0.55;
+				const q = Math.max(0, Math.floor(f * 4 + BAYER[(sy & 3) * 4 + (sx & 3)] - 0.5) / 4) * 0.6;
+				r += c[0] * L.c[0] / 255 * q;
+				gg += c[1] * L.c[1] / 255 * q;
+				b += c[2] * L.c[2] / 255 * q;
 			}
 		}
-		buf[i] = 0xff000000 | (Math.min(255, b) << 16) | (Math.min(255, g) << 8) | Math.min(255, r);
-	};
+		buf[i] = pack(r, gg, b);
+	}
 
-	function faceColor(spec: Face, k: "t" | "l" | "r", u: number, v: number, um: number, vm: number, line: RGB | null): RGB {
-		S.emit = false;
-		const c = typeof spec === "function" ? spec(u, v, um, vm) : k === "t" ? mul(spec, 1.12) : k === "r" ? mul(spec, 0.8) : spec;
-		if (line && (u === 0 || v === 0 || u === um || v === vm)) {
-			S.emit = false;
-			return line;
-		}
+	function faceColor(spec: Face, k: number, u: number, v: number, um: number, vm: number, line: boolean): RGB | null {
+		let c: RGB | null;
+		if (typeof spec === "function") c = spec(u, v, um, vm);
+		else c = [spec[0] * k, spec[1] * k, spec[2] * k];
+		if (c && line && (u < 0.5 || v < 0.5 || u > um - 0.5 || v > vm - 0.5)) c = [c[0] * 0.72, c[1] * 0.72, c[2] * 0.72];
 		return c;
 	}
 
-	const box: BoxFn = (o) => {
+	function box(o: Box): void {
 		const { x, y, z, w, d, h } = o;
 		const id = o.id ?? 0;
-		const line = o.line === false ? null : o.line ?? pal.line;
-		const fallback = o.c ?? pal.line;
-		const T = o.t ?? fallback;
-		const Lf = o.l ?? fallback;
-		const R = o.r ?? fallback;
-		const st = o.step ?? 0.5;
+		const emit = !!o.emit;
+		const line = !!o.line;
+		const F = o.f ?? o.c;
+		const S = o.s ?? o.c;
+		const T = o.t ?? o.c;
+		const st = 0.5;
 		for (let i = 0; i <= w; i += st)
 			for (let k = 0; k <= h; k += st) {
-				// face y = y+d
-				S.id = id;
-				const c = faceColor(Lf, "l", i, k, w, h, line);
-				plot(x + i, y + d, z + k, c, S.id, S.emit);
+				const c = faceColor(F, 1, i, k, w, h, line);
+				if (c) plot(x + i, y + d, z + k, c, id, emit);
 			}
 		for (let j = 0; j <= d; j += st)
 			for (let k = 0; k <= h; k += st) {
-				// face x = x+w
-				S.id = id;
-				const c = faceColor(R, "r", j, k, d, h, line);
-				plot(x + w, y + j, z + k, c, S.id, S.emit);
+				const c = faceColor(S, 0.82, j, k, d, h, line);
+				if (c) plot(x + w, y + j, z + k, c, id, emit);
 			}
 		for (let i = 0; i <= w; i += st)
 			for (let j = 0; j <= d; j += st) {
-				// top
-				S.id = id;
-				const c = faceColor(T, "t", i, j, w, d, line);
-				plot(x + i, y + j, z + h, c, S.id, S.emit);
+				const c = faceColor(T, 1.1, i, j, w, d, line);
+				if (c) plot(x + i, y + j, z + h, c, id, emit);
 			}
-	};
-
-	function frame(time: number, p: Palette, draw: DrawFn, hover: number): void {
-		pal = p;
-		buf.fill(0);
-		depth.fill(-1e9);
-		ids.fill(0);
-		draw(box, plot, S, time, p);
-		if (hover) {
-			// Outline the hovered object.
-			const hc = p.hi;
-			const col = 0xff000000 | (hc[2] << 16) | (hc[1] << 8) | hc[0];
-			for (let y = 1; y < H - 1; y++)
-				for (let x = 1; x < W - 1; x++) {
-					const i = y * W + x;
-					if (ids[i] === hover && (ids[i - 1] !== hover || ids[i + 1] !== hover || ids[i - W] !== hover || ids[i + W] !== hover))
-						buf[i] = col;
-				}
-		}
-		ctx.putImageData(img, 0, 0);
 	}
 
-	return { frame, idAt: (x, y) => ids[y * W + x], W, H };
+	function hl(hover: number, hi: RGB): void {
+		const col = pack(...hi);
+		for (let y = 1; y < H - 1; y++)
+			for (let x = 1; x < W - 1; x++) {
+				const i = y * W + x;
+				if (ids[i] === hover && (ids[i - 1] !== hover || ids[i + 1] !== hover || ids[i - W] !== hover || ids[i + W] !== hover))
+					buf[i] = col;
+			}
+	}
+
+	return {
+		W,
+		H,
+		clear(l) {
+			lit = l;
+			buf.fill(0);
+			depth.fill(-1e9);
+			ids.fill(0);
+		},
+		snapshot() {
+			baseBuf.set(buf);
+			baseDepth.set(depth);
+			baseIds.set(ids);
+		},
+		restore(l) {
+			lit = l;
+			buf.set(baseBuf);
+			depth.set(baseDepth);
+			ids.set(baseIds);
+		},
+		box,
+		pixel(x, y, c) {
+			x = Math.round(x);
+			y = Math.round(y);
+			if (x >= 0 && y >= 0 && x < W && y < H) buf[y * W + x] = pack(...c);
+		},
+		project: (x, y, z) => [OX + x - y / 2, OY + y / 2 - z],
+		present(hover, hi) {
+			if (hover) hl(hover, hi);
+			g.putImageData(img, 0, 0);
+		},
+		idAt: (x, y) => (x >= 0 && y >= 0 && x < W && y < H ? ids[Math.floor(y) * W + Math.floor(x)] : 0),
+	};
 }

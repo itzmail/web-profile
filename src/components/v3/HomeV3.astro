@@ -1,9 +1,10 @@
 ---
 import LayoutV3 from "../../layouts/LayoutV3.astro";
-import HeroRoomV3 from "./HeroRoomV3.astro";
-import ExperienceV3 from "./ExperienceV3.astro";
+import HeroV3 from "./HeroV3.astro";
+import WorkedWithV3 from "./WorkedWithV3.astro";
 import ProjectsV3 from "./ProjectsV3.astro";
 import { apiFetch } from "../../utils/api";
+import { profileOf } from "../../utils/profile";
 import type { ApiProject, ApiSettings, ApiSocial, Experience } from "../../types/index";
 
 const [settings, apiProjects, socials, experiences] = await Promise.all([
@@ -12,27 +13,23 @@ const [settings, apiProjects, socials, experiences] = await Promise.all([
 	apiFetch<ApiSocial[]>("/socials"),
 	apiFetch<Experience[]>("/experiences"),
 ]);
-const bio =
-	settings?.profile_bio ||
-	"Fullstack & AI Systems Engineer building high-throughput backend architectures, edge decision loops, and resilient web applications.";
-const isAvailable = settings?.available_for_work === "true" || settings?.available_for_work === "1";
+const me = profileOf(settings);
+const site = me.site || Astro.url.origin;
 
 const jsonLd = {
 	"@context": "https://schema.org",
 	"@type": "Person",
-	name: settings?.profile_name || "Ismail Alam",
-	url: "https://itsmail.dev",
-	jobTitle: "Systems & Fullstack Engineer",
-	description: bio,
+	name: me.fullName,
+	url: site,
+	jobTitle: me.title || undefined,
+	description: me.bio,
 };
 ---
 
-<LayoutV3 description={bio} canonicalURL="https://itsmail.dev/" jsonLd={jsonLd} settings={settings} socials={socials}>
+<LayoutV3 description={me.bio} canonicalURL={`${site}/`} jsonLd={jsonLd} settings={settings} socials={socials}>
 	<main id="top">
-		<HeroRoomV3 bio={bio} location={settings?.profile_location || "Yogyakarta, Indonesia"} isAvailable={isAvailable} />
-		<div class="sheet">
-			<ExperienceV3 experiences={experiences ?? []} />
-			<ProjectsV3 projects={apiProjects ?? []} />
-		</div>
+		<HeroV3 name={me.name} title={me.title} bio={me.bio} email={me.email} />
+		<WorkedWithV3 experiences={experiences ?? []} />
+		<ProjectsV3 projects={apiProjects ?? []} />
 	</main>
 </LayoutV3>

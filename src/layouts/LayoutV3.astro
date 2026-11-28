@@ -3,6 +3,7 @@ import "../styles/v3.css";
 import { ClientRouter } from "astro:transitions";
 import { apiFetch } from "../utils/api";
 import type { ApiSettings, ApiSocial } from "../types/index";
+import { profileOf } from "../utils/profile";
 
 interface Props {
 	title?: string;
@@ -14,19 +15,18 @@ interface Props {
 	socials?: ApiSocial[] | null;
 }
 
-const {
-	title = "Ismail Alam — Systems & Fullstack Engineer",
-	description = "Fullstack & AI Systems Engineer building high-throughput backend services, edge decision loops, and resilient web systems.",
-	canonicalURL = new URL(Astro.url.pathname, "https://itsmail.dev").toString(),
-	jsonLd,
-} = Astro.props;
-
 const [settingsRes, socialsRes] = await Promise.all([
 	Astro.props.settings !== undefined ? Astro.props.settings : apiFetch<ApiSettings>("/settings"),
 	Astro.props.socials !== undefined ? Astro.props.socials : apiFetch<ApiSocial[]>("/socials"),
 ]);
-const email = settingsRes?.profile_email;
-const isAvailable = settingsRes?.available_for_work === "true" || settingsRes?.available_for_work === "1";
+const me = profileOf(settingsRes);
+const {
+	title = [me.name, me.title].filter(Boolean).join(" — "),
+	description = me.bio,
+	canonicalURL = new URL(Astro.url.pathname, me.site || Astro.url.origin).toString(),
+	jsonLd,
+} = Astro.props;
+const email = me.email;
 const socials = (socialsRes ?? [])
 	.map((s) => ({ title: s.title, href: s.web_profile?.data?.href ?? "" }))
 	.filter((s) => /^https?:\/\//i.test(s.href))
@@ -34,9 +34,9 @@ const socials = (socialsRes ?? [])
 
 const path = Astro.url.pathname;
 const nav = [
-	{ href: "/#experience", label: "experience" },
-	{ href: "/#projects", label: "work" },
-	{ href: "/notes", label: "notes", current: path.startsWith("/notes") },
+	{ href: "/", label: "home", current: path === "/" || path === "/v3" || path === "/v3/" },
+	{ href: "/notes", label: "notes", current: path.startsWith("/notes") || path.startsWith("/notes") },
+	{ href: "/projects", label: "projects", current: path.startsWith("/projects") || path.startsWith("/projects") },
 ];
 ---
 
@@ -57,7 +57,7 @@ const nav = [
 		<link rel="icon" type="image/svg+xml" href="/favicon.svg" />
 		<title>{title}</title>
 		<meta name="description" content={description} />
-		<meta name="author" content="Ismail Alam" />
+		{me.fullName && <meta name="author" content={me.fullName} />}
 		<link rel="canonical" href={canonicalURL} />
 		{jsonLd && <script type="application/ld+json" set:html={JSON.stringify(jsonLd).replace(/</g, "\\u003c")} />}
 		<link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -69,58 +69,56 @@ const nav = [
 		<ClientRouter />
 	</head>
 	<body class="v3">
-		<canvas class="sky" id="sky" aria-hidden="true" transition:persist></canvas>
+		<!-- static pixel clouds over the dot-grid background -->
+		<svg class="cloud" style="left:6%;top:120px" width="144" viewBox="0 0 24 8" aria-hidden="true"><path d="M6 2h6v1h3v1h5v1h2v3H2V6h1V4h2V3h1z" /></svg>
+		<svg class="cloud" style="right:9%;top:470px" width="96" viewBox="0 0 24 8" aria-hidden="true"><path d="M6 2h6v1h3v1h5v1h2v3H2V6h1V4h2V3h1z" /></svg>
 
 		<div class="wrap">
-			<header class="bar">
-				<a class="logo" href="/"><i></i>itsmail</a>
-				<nav aria-label="Primary navigation">
-					{nav.map((n) => <a href={n.href} aria-current={n.current ? "page" : undefined}>{n.label}</a>)}
-					<button class="lights" type="button" data-lights><b></b><span id="lightsLabel">Lights off</span></button>
-				</nav>
-			</header>
+			<nav class="bar notch" aria-label="Primary navigation">
+				{nav.map((n) => <a href={n.href} aria-current={n.current ? "page" : undefined}>{n.label}</a>)}
+				<button class="sw" type="button" role="switch" aria-checked="true" aria-label="Light switch" title="Turn the lights off" data-lights>
+					<svg viewBox="0 0 10 14" width="20" height="28" aria-hidden="true">
+						<rect x="0" y="0" width="10" height="14" fill="var(--ink)" />
+						<rect class="plate" x="1" y="1" width="8" height="12" />
+						<rect x="4" y="1" width="2" height="1" fill="var(--muted)" />
+						<rect x="4" y="12" width="2" height="1" fill="var(--muted)" />
+						<rect x="3" y="3" width="4" height="8" fill="var(--ink)" />
+						<g class="lever"><rect class="knob" x="4" y="3" width="2" height="4" /><rect x="4" y="3" width="2" height="1" fill="#ffffff" /></g>
+					</svg>
+				</button>
+			</nav>
 			<slot />
 		</div>
 
 		<footer id="contact">
-			<canvas
-				class="city"
-				id="city"
-				width="320"
-				height="160"
-				role="img"
-				aria-label="Pixel art of my block at dusk with a monument behind it; one window is lit and I am on the roof flying a kite."
-			></canvas>
 			<div class="wrap">
-				<div class="foot">
-					<div>
-						<span class="label">That's me on the roof · click to chat</span>
-						<h2>The lamp is still on.</h2>
-						<p>
-							{isAvailable
-								? "Open to full-time roles and freelance builds. Tell me what you are making and I will reply within a day."
-								: "Heads down on current work, but always happy to talk shop. Say hi and I will reply when I can."}
-						</p>
+				<div class="dither"></div>
+				<div class="room" tabindex="0" role="group" aria-label="A little 3D room of my day: coding at the desk, lifting, gaming, reading in bed and playing with the cat. Click things in the room, or press Enter to hear from mini-me.">
+					<div class="room-in">
+						<canvas id="room" width="392" height="104"></canvas>
+						<p class="room-say" role="status" aria-live="polite" hidden></p>
 					</div>
+				</div>
+				<div class="reach">
+					<span class="hint">Poke around the room, or reach the real me:</span>
 					<div class="links">
-						<button class="btn primary" type="button" data-open-chat>Start a conversation</button>
-						{email && <a class="btn" href={`mailto:${email}`}>Email</a>}
-						{socials.map((s) => <a class="btn" href={s.href} target="_blank" rel="noopener noreferrer">{s.title} ↗</a>)}
+						{email && <a class="chip notch" href={`mailto:${email}`}>Email</a>}
+						{socials.map((s) => <a class="chip notch" href={s.href} target="_blank" rel="noopener noreferrer">{s.title} ↗</a>)}
 					</div>
 				</div>
-				<div class="legal">
-					<span>© {new Date().getFullYear()} Ismail Alam</span>
-					<span><a href="/tools">tools</a> · <a href="/?v=2">v2</a> · Rendered from code, one pixel at a time</span>
-				</div>
+				<p class="legal">
+					© {new Date().getFullYear()} {me.name} · <a href="/notes">Notes</a> · <a href="/certificates">Certificates</a> · <a href="/tools">Tools</a> · <a href="/?v=2">v2</a>
+				</p>
 			</div>
 		</footer>
 
-		<button class="buddy" id="buddy" type="button" aria-label="Ask Ismail's assistant (⌘K)" transition:persist>
-			<canvas id="buddyC" width="20" height="26"></canvas>
+		<button class="buddy" id="buddy" type="button" aria-label={`Ask ${me.firstName ? `${me.firstName}'s` : "my"} assistant (⌘K)`} data-name={me.firstName} transition:persist>
+			<canvas id="buddyC" width="24" height="24" aria-hidden="true"></canvas>
+			<span class="dot" aria-hidden="true"></span>
 		</button>
 		<div class="bubble" id="bubble" role="status" aria-live="polite" hidden transition:persist></div>
-		<section class="chat" id="chat" aria-label="Ask Ismail" hidden transition:persist>
-			<header><span>ask_ismail</span><button type="button" id="chatClose" aria-label="Close chat">×</button></header>
+		<section class="chat" id="chat" aria-label={`Ask ${me.firstName}`} hidden transition:persist>
+			<header><span>ask_{me.firstName.toLowerCase() || "me"}</span><button type="button" id="chatClose" aria-label="Close chat">×</button></header>
 			<div class="log" id="log" aria-live="polite"></div>
 			<div class="sugg" id="sugg"></div>
 			<form id="chatForm">

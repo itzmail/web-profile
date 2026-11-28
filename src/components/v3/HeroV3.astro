@@ -1,0 +1,61 @@
+---
+import { SPRITES } from "../../scripts/v3/sprites";
+
+interface Props {
+	name: string;
+	title: string;
+	bio: string;
+	email?: string;
+}
+
+const { name, title, bio, email } = Astro.props;
+
+// Floating 2D props around the intro. Positions are % of the hero box; hidden on narrow screens.
+const floats = [
+	{ sprite: "laptop", label: "Laptop", tip: "Where the code happens.", pos: "right:4%;top:40px", wakatime: true },
+	{ sprite: "floppy", label: "Floppy disk: open my CV", tip: "My CV, saved the classic way.", pos: "left:12%;top:56px", href: "/api/cv/file" },
+	{ sprite: "key", label: "K key: chat with mini-me", tip: "Press ⌘K to talk to mini-me.", pos: "left:2%;top:250px", chat: true },
+	{ sprite: "plant", label: "Plant", tip: "Still alive. Watered by CI.", pos: "right:3%;top:270px" },
+	{ sprite: "mug", label: "Coffee mug", tip: "Two cups before standup.", pos: "left:11%;top:450px" },
+	{ sprite: "cat", label: "Cat", tip: "Head of QA. Sleeps through deploys.", pos: "right:13%;top:470px" },
+];
+// Canvas size per sprite (1 canvas px = 1 sprite px), shown at 5x.
+const dims = (name: string) => {
+	const rows = SPRITES[name].rows;
+	return { width: rows[0].length, height: rows.length, style: `width:${rows[0].length * 5}px;height:${rows.length * 5}px` };
+};
+---
+
+<header class="hero">
+	{
+		floats.map((f) =>
+			f.href ? (
+				<a class="float" href={f.href} target="_blank" rel="noopener" style={f.pos} aria-label={f.label}>
+					<canvas data-sprite={f.sprite} {...dims(f.sprite)} aria-hidden="true" />
+					<span class="tip">{f.tip}</span>
+				</a>
+			) : (
+				<button class="float" type="button" style={f.pos} aria-label={f.label} data-open-chat={f.chat ? "" : undefined}>
+					<canvas data-sprite={f.sprite} {...dims(f.sprite)} aria-hidden="true" />
+					<span class="tip" data-wakatime={f.wakatime ? "" : undefined}>{f.tip}</span>
+				</button>
+			)
+		)
+	}
+	<div class="intro">
+		<p class="hello">hello<span class="cur" aria-hidden="true"></span></p>
+		<p class="iam">I'm <canvas data-sprite="head" width="20" height="20" aria-hidden="true"></canvas> {name}</p>
+		<div class="chips notch">
+			{email && <button class="chip" type="button" data-copy={email}>Copy email</button>}
+			<a class="chip" href="/api/cv/file" target="_blank" rel="noopener">Open CV ↗</a>
+			<button class="chip" type="button" data-open-chat>Ask mini-me</button>
+		</div>
+		{title && <h1>{title}</h1>}
+		{bio && <p class="lede">{bio}</p>}
+		<div class="cta">
+			<a class="btn notch" href="#contact">Get in touch</a>
+			<a class="btn primary notch" href="#projects">Works</a>
+		</div>
+		<p class="hint">Press <kbd>⌘</kbd> + <kbd>K</kbd> to chat with mini-me</p>
+	</div>
+</header>

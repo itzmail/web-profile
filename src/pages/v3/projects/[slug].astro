@@ -1,0 +1,154 @@
+---
+import { marked } from "marked";
+import LayoutV3 from "../../../layouts/LayoutV3.astro";
+import { apiFetch } from "../../../utils/api";
+import { profileOf } from "../../../utils/profile";
+import { PROJECT_TYPES, initialsOf, projectOf } from "../../../utils/project";
+import { addImageDimensions } from "../../../utils/imageSize";
+import { imageResizer, lightenArticle } from "../../../utils/image";
+import type { ApiProject, ApiSettings } from "../../../types/index";
+
+const { slug } = Astro.params;
+const [raw, settings] = await Promise.all([apiFetch<ApiProject[]>("/projects"), apiFetch<ApiSettings>("/settings")]);
+const found = (raw ?? []).map(projectOf).find((p) => p.slug === slug);
+if (!found) return Astro.redirect("/404");
+const p = found;
+
+// Same rendering as the v2 project page: the content is my own Markdown from my-data.
+const rawHtml = p.content ? await addImageDimensions(await marked(p.content)) : "";
+const sized = await imageResizer(p.images[0]);
+const html = lightenArticle(rawHtml, sized);
+const me = profileOf(settings);
+const site = me.site || Astro.url.origin;
+const typeLabel = PROJECT_TYPES.find(([t]) => t === p.type)?.[1] ?? "";
+const demo = p.demo?.enabled ? p.demo : undefined;
+const demoUrl = demo?.url && /^https?:\/\//i.test(demo.url) ? demo.url : "";
+const accounts = (demo?.accounts ?? []).filter((a) => a.identifier);
+const showDemo = Boolean(demo && (demoUrl || accounts.length || demo.notice));
+
+const jsonLd = {
+	"@context": "https://schema.org",
+	"@type": "SoftwareApplication",
+	name: p.title,
+	description: p.desc,
+	applicationCategory: "DeveloperApplication",
+	...(me.fullName && { author: { "@type": "Person", name: me.fullName, ...(me.site && { url: me.site }) } }),
+	...(p.images[0] && { image: p.images[0] }),
+};
+---
+
+<LayoutV3
+	title={[p.title, me.name].filter(Boolean).join(" — ")}
+	description={p.desc}
+	canonicalURL={`${site}/projects/${p.slug}`}
+	jsonLd={jsonLd}
+	settings={settings}
+>
+	<main class="proj" style={p.accent ? `--c:${p.accent}` : undefined}>
+		<header class="note-head">
+			<a class="back" href="/projects">← back to the shelf</a>
+			{typeLabel && <span class="proj-type">{typeLabel}</span>}
+			<h1>{p.title}</h1>
+			{p.desc && <p class="lede">{p.desc}</p>}
+			{
+				p.links.length > 0 && (
+					<div class="proj-links">
+						{p.links.map((l, i) => (
+							<a class={`btn notch${i === 0 ? " primary" : ""}`} href={l.url} target="_blank" rel="noopener">
+								{l.label} ↗
+							</a>
+						))}
+					</div>
+				)
+			}
+		</header>
+
+		{
+			p.images.length > 0 && (
+				<section class="gallery" data-frame={p.frame} aria-label="Screenshots" aria-roledescription="carousel">
+					<div class="frame">
+						<div class="frame-bar" aria-hidden="true">
+							<i />
+							<i />
+							<i />
+						</div>
+						<div class="frame-view">
+							{p.images.map((src, i) => (
+								<img
+									src={sized(src, p.frame === "phone" ? 600 : 1200)}
+										srcset={p.frame === "phone" ? undefined : `${sized(src, 640)} 640w, ${sized(src, 1200)} 1200w`}
+										sizes={p.frame === "phone" ? undefined : "(max-width: 720px) 100vw, 880px"}
+									alt={`${p.title} screenshot ${i + 1} of ${p.images.length}`}
+									loading={i ? "lazy" : "eager"}
+									fetchpriority={i ? undefined : "high"}
+									decoding="async"
+									hidden={i > 0}
+								/>
+							))}
+						</div>
+					</div>
+					{p.images.length > 1 && (
+						<div class="gallery-nav">
+							<button type="button" class="pix-btn" data-step="-1" aria-label="Previous screenshot">◀</button>
+							<span class="gallery-count" aria-live="polite">
+								1 / {p.images.length}
+							</span>
+							<button type="button" class="pix-btn" data-step="1" aria-label="Next screenshot">▶</button>
+						</div>
+					)}
+				</section>
+			)
+		}
+
+		{
+			p.stack.length > 0 && (
+				<section class="inv" aria-labelledby="inv-h">
+					<h2 id="inv-h">Inventory</h2>
+					<ul>
+						{p.stack.map((s) => (
+							<li class="slot">
+								<span class="slot-icon" aria-hidden="true">{initialsOf(s)}</span>
+								<span>{s}</span>
+							</li>
+						))}
+					</ul>
+				</section>
+			)
+		}
+
+		{
+			showDemo && demo && (
+				<section class="cheat notch" aria-labelledby="cheat-h">
+					<h2 id="cheat-h">Cheat codes</h2>
+					<p class="cheat-sub">Try the demo with these.</p>
+					{demoUrl && (
+						<a class="btn notch primary" href={demoUrl} target="_blank" rel="noopener">
+							Open the demo ↗
+						</a>
+					)}
+					{accounts.length > 0 && (
+						<ul class="cheat-list">
+							{accounts.map((a) => (
+								<li>
+									{a.role && <span class="cheat-role">{a.role}</span>}
+									<code>{a.identifier}</code>
+									<button type="button" class="pix-btn" data-copy-text={a.identifier}>copy</button>
+									{a.secret && <code>{a.secret}</code>}
+									{a.secret && (
+										<button type="button" class="pix-btn" data-copy-text={a.secret}>copy</button>
+									)}
+									{a.note && <span class="cheat-note">{a.note}</span>}
+								</li>
+							))}
+						</ul>
+					)}
+					{demo.notice && <p class="cheat-note">{demo.notice}</p>}
+				</section>
+			)
+		}
+
+		{html && <article class="prose" set:html={html} />}
+
+		<a class="btn notch" href="/projects">← Back to the shelf</a>
+	</main>
+</LayoutV3>

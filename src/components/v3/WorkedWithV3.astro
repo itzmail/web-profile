@@ -1,0 +1,41 @@
+---
+import type { Experience } from "../../types/index";
+
+interface Props {
+	experiences: Experience[];
+}
+
+// One entry per company, in API order (latest first). The logo comes from any of its roles.
+const byCompany = new Map<string, { name: string; accent: string; logo: string }>();
+for (const e of Astro.props.experiences) {
+	const d = e.web_profile.data;
+	if (!d.company) continue;
+	const c = byCompany.get(d.company) ?? { name: d.company, accent: "", logo: "" };
+	if (!c.accent && /^#[0-9a-f]{6}$/i.test(d.accent)) c.accent = d.accent;
+	if (!c.logo && d.logo_url && /^https?:\/\//i.test(d.logo_url)) c.logo = d.logo_url;
+	byCompany.set(d.company, c);
+}
+const companies = [...byCompany.values()];
+---
+
+{
+	companies.length > 0 && (
+		<section class="worked" id="experience">
+			<h2>Worked with teams like:</h2>
+			<ul>
+				{companies.map((c) => (
+					<li title={c.name}>
+						{c.logo ? (
+							<img src={c.logo} alt={c.name} loading="lazy" decoding="async" />
+						) : (
+							<>
+								<i style={c.accent ? `--c:${c.accent}` : undefined} aria-hidden="true" />
+								{c.name}
+							</>
+						)}
+					</li>
+				))}
+			</ul>
+		</section>
+	)
+}

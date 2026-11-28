@@ -60,6 +60,9 @@ export interface ApiSettings {
     profile_bio: string;
     profile_location: string;
     profile_email: string;
+    profile_display_name?: string;
+    profile_title?: string;
+    profile_website?: string;
 }
 
 export interface ApiStats {
@@ -73,6 +76,7 @@ export interface ExperienceWebProfile {
     date: string;
     accent: string;
     company: string;
+    logo_url?: string | null;
 }
 
 export interface Experience {

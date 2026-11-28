@@ -1,43 +1,10 @@
 import { BAYER, hash, hex, mix, type RGB } from "./palette";
-import { renderer, type Renderer } from "./voxel";
-import { activity, drawCity, drawIcon, drawRoom, ID, type IconKind } from "./scenes";
-import { createSky } from "./sky";
-import { initBuddy, mountBuddyPage, openChat, reactToTheme, renderBuddy, stepBuddy } from "./buddy";
-import { darkQuery, isDark, localTime, palette, reduceMotion, world } from "./world";
-
-interface RoomInfo {
-	name: string;
-	text: string;
-	go?: string;
-	chat?: boolean;
-	k: string;
-}
-
-interface Scenes {
-	room: Renderer | null;
-	city: Renderer | null;
-	icons: { r: Renderer; draw: ReturnType<typeof drawIcon> }[];
-	hover: number;
-	info: Record<number, RoomInfo>;
-}
-
-let scenes: Scenes = { room: null, city: null, icons: [], hover: 0, info: {} };
-const t0 = performance.now();
-const sceneTime = () => (reduceMotion ? 0 : (performance.now() - t0) / 1000);
-
-function drawScenes(): void {
-	const t = sceneTime();
-	const p = palette();
-	scenes.room?.frame(t, p, drawRoom, scenes.hover);
-	// The room's lamp and monitor should not light the city or the icons.
-	const flat = { ...p, lights: [] };
-	scenes.city?.frame(t, flat, drawCity, 0);
-	for (const i of scenes.icons) i.r.frame(t, flat, i.draw, 0);
-	const clock = document.getElementById("clock");
-	if (clock) clock.textContent = localTime();
-	const now = document.getElementById("now");
-	if (now) now.textContent = world.cityHome ? "flying a kite on the roof" : world.roomAway ? "out walking the page with you" : activity(t).label;
-}
+import { paintSprites } from "./sprites";
+import { mountRoom } from "./room";
+import { mountNotes } from "./notes";
+import { mountProjects } from "./projects";
+import { initBuddy, reactToTheme, renderBuddy } from "./buddy";
+import { darkQuery, isDark, reduceMotion } from "./world";
 
 // ---------- theme ----------
 
@@ -50,16 +17,17 @@ function applyStoredTheme(): void {
 	}
 }
 
-function syncLightsLabel(): void {
-	const label = document.getElementById("lightsLabel");
-	if (label) label.textContent = isDark() ? "Lights on" : "Lights off";
+/** The light switch: lever up means the lights are on (light theme). */
+function syncLights(): void {
+	const sw = document.querySelector<HTMLButtonElement>("[data-lights]");
+	if (!sw) return;
+	sw.setAttribute("aria-checked", String(!isDark()));
+	sw.title = isDark() ? "Turn the lights on" : "Turn the lights off";
 }
 
 function onThemeChange(): void {
-	syncLightsLabel();
+	syncLights();
 	paintThumbs();
-	drawScenes();
-	if (reduceMotion) sky.frame(performance.now());
 }
 
 // ---------- project thumbnails ----------
@@ -67,7 +35,7 @@ function onThemeChange(): void {
 const FALLBACK_ACCENTS = ["#2f55e8", "#16936a", "#e4532c", "#7a3fc8"];
 
 function paintThumbs(): void {
-	document.querySelectorAll<HTMLCanvasElement>(".card canvas").forEach((c, n) => {
+	document.querySelectorAll<HTMLCanvasElement>(".card canvas, canvas[data-thumb]").forEach((c, n) => {
 		const g = c.getContext("2d")!;
 		const raw = c.dataset.accent ?? "";
 		const A = hex(/^#[0-9a-f]{6}$/i.test(raw) ? raw : FALLBACK_ACCENTS[n % FALLBACK_ACCENTS.length]);
@@ -102,154 +70,72 @@ interface WakatimeResponse {
 	human_readable_total_including_other_language?: string;
 }
 
-// Shown on the monitor's tooltip once WakaTime answers.
-let codedThisWeek = "";
-
+/** Put this week's WakaTime total on the laptop's tooltip. */
 async function loadWakatime(signal: AbortSignal): Promise<void> {
+	const tip = document.querySelector<HTMLElement>("[data-wakatime]");
+	if (!tip) return;
 	try {
 		const res = await fetch("/api/wakatime", { signal });
 		if (!res.ok) return;
 		const total = ((await res.json()) as WakatimeResponse).human_readable_total_including_other_language;
-		if (total) codedThisWeek = total.replace(/ hrs?/, "h").replace(/ mins?/, "m");
+		if (total) tip.textContent = `I've been coding ${total.replace(/ hrs?/, "h").replace(/ mins?/, "m")} this week.`;
 	} catch {
-		// Offline or blocked: the monitor keeps its default line.
+		// Offline or blocked: the laptop keeps its default line.
 	}
 }
 
-// ---------- hero room interaction ----------
+// ---------- hero floats and chips ----------
 
-function mountRoom(canvas: HTMLCanvasElement, signal: AbortSignal): Renderer {
-	const room = renderer(canvas, 160, 96);
-	const place = canvas.dataset.location || "my city";
-	scenes.info = {
-		[ID.monitor]: { name: "Monitor", text: "Selected work, shipped.", go: "#projects", k: "#6ee7c8" },
-		[ID.shelf]: { name: "Bookshelf", text: "Notes on AI, edge infra and shipping.", go: "/notes", k: "#f2b84b" },
-		[ID.rack]: { name: "Homelab rack", text: "Hums all night. Hosts my side projects.", k: "#4dff9a" },
-		[ID.board]: { name: "Whiteboard", text: "Where my career is mapped out.", go: "#experience", k: "#9db4ff" },
-		[ID.window]: { name: "Window", text: `${place}, out there. Say hello.`, go: "#contact", k: "#ffc23d" },
-		[ID.me]: { name: "Ismail", text: "That's me. Ask me anything.", chat: true, k: "#3a5cff" },
-		[ID.cat]: { name: "The cat", text: "Head of QA. Sleeps through every deploy.", k: "#e8923a" },
-		[ID.clock]: { name: "Wall clock", text: "", k: "#e9ecf7" },
-		[ID.certs]: { name: "Certificates", text: "Courses and certifications.", go: "/certificates", k: "#c9a24a" },
-	};
-	const info = scenes.info;
-	const tip = document.getElementById("tip")!;
-	const stage = document.getElementById("stage")!;
-	const go = (dest: string) => {
-		if (dest.startsWith("#")) document.querySelector(dest)?.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth" });
-		else location.href = dest;
-	};
-	const act = (id: number) => {
-		const i = info[id];
-		if (i?.chat) openChat();
-		else if (i?.go) go(i.go);
-	};
-	const pick = (e: PointerEvent | MouseEvent) => {
-		const r = canvas.getBoundingClientRect();
-		const x = Math.floor(((e.clientX - r.left) / r.width) * room.W);
-		const y = Math.floor(((e.clientY - r.top) / r.height) * room.H);
-		return x >= 0 && y >= 0 && x < room.W && y < room.H ? room.idAt(x, y) : 0;
-	};
-	const setHover = (id: number) => {
-		if (id === scenes.hover) return;
-		scenes.hover = id;
-		drawScenes();
-	};
-	const showTip = (id: number, x: number, y: number) => {
-		const i = info[id];
-		if (!i) {
-			tip.hidden = true;
-			return;
-		}
-		tip.replaceChildren();
-		const strong = document.createElement("strong");
-		strong.textContent = i.name;
-		const text =
-			id === ID.clock ? `It is ${localTime()} here.`
-			: id === ID.monitor && codedThisWeek ? `I've been coding ${codedThisWeek} this week.`
-			: i.text;
-		tip.appendChild(strong);
-		tip.appendChild(document.createTextNode(text + (i.go ? " Click to open →" : i.chat ? " Click to chat →" : "")));
-		const s = stage.getBoundingClientRect();
-		tip.style.left = `${Math.min(x - s.left, s.width - 250)}px`;
-		tip.style.top = `${y - s.top}px`;
-		tip.hidden = false;
-	};
-	canvas.addEventListener("pointermove", (e) => {
-		const hit = pick(e);
-		const id = info[hit] ? hit : 0;
-		canvas.style.cursor = info[id]?.go || info[id]?.chat ? "pointer" : "default";
-		showTip(id, e.clientX, e.clientY);
-		setHover(id);
-	}, { signal });
-	canvas.addEventListener("pointerleave", () => {
-		tip.hidden = true;
-		setHover(0);
-	}, { signal });
-	canvas.addEventListener("click", (e) => act(pick(e)), { signal });
-
-	const keys = document.getElementById("keys");
-	if (keys)
-		for (const id of [ID.monitor, ID.board, ID.shelf, ID.window, ID.me]) {
-			const b = document.createElement("button");
-			b.type = "button";
-			b.className = "key";
-			b.textContent = info[id].name;
-			b.style.setProperty("--k", info[id].k);
-			b.addEventListener("mouseenter", () => setHover(id));
-			b.addEventListener("focus", () => setHover(id));
-			b.addEventListener("mouseleave", () => setHover(0));
-			b.addEventListener("blur", () => setHover(0));
-			b.addEventListener("click", () => act(id));
-			keys.appendChild(b);
-		}
-	return room;
+function mountHero(signal: AbortSignal): void {
+	document.querySelectorAll<HTMLElement>(".float").forEach((el) => {
+		let timer = 0;
+		el.addEventListener("click", () => {
+			// Pop, and keep the tooltip open for touch screens that have no hover.
+			el.classList.remove("pop");
+			void el.offsetWidth; // restart the animation
+			el.classList.add("pop", "open");
+			clearTimeout(timer);
+			timer = window.setTimeout(() => el.classList.remove("open"), 2200);
+		}, { signal });
+	});
+	document.querySelectorAll<HTMLButtonElement>("[data-copy]").forEach((b) => {
+		b.addEventListener("click", async () => {
+			try {
+				await navigator.clipboard.writeText(b.dataset.copy ?? "");
+				b.textContent = "Copied ✓";
+			} catch {
+				location.href = `mailto:${b.dataset.copy}`;
+				return;
+			}
+			setTimeout(() => (b.textContent = "Copy email"), 1600);
+		}, { signal });
+	});
 }
 
 // ---------- page lifecycle ----------
 
 let pageAbort: AbortController | null = null;
+let footerStep: ((now: number) => void) | null = null;
+let deskStep: ((now: number) => void) | null = null;
 
 function mountPage(): void {
 	pageAbort?.abort();
 	pageAbort = new AbortController();
 	const { signal } = pageAbort;
 
-	const roomEl = document.getElementById("room") as HTMLCanvasElement | null;
-	const cityEl = document.getElementById("city") as HTMLCanvasElement | null;
-	scenes = {
-		room: null,
-		city: cityEl ? renderer(cityEl, 112, 90) : null,
-		icons: [...document.querySelectorAll<HTMLCanvasElement>("canvas[data-icon]")].map((c) => ({
-			r: renderer(c, 46, 34),
-			draw: drawIcon(c.dataset.icon as IconKind),
-		})),
-		hover: 0,
-		info: {},
-	};
-	if (roomEl) scenes.room = mountRoom(roomEl, signal);
-
-	// The rooftop me in the footer opens the chat too.
-	if (cityEl && scenes.city) {
-		const city = scenes.city;
-		const cityId = (e: MouseEvent) => {
-			const r = cityEl.getBoundingClientRect();
-			return city.idAt(Math.floor(((e.clientX - r.left) / r.width) * city.W), Math.floor(((e.clientY - r.top) / r.height) * city.H));
-		};
-		cityEl.addEventListener("pointermove", (e) => (cityEl.style.cursor = cityId(e) === ID.me ? "pointer" : "default"), { signal });
-		cityEl.addEventListener("click", (e) => cityId(e) === ID.me && openChat(), { signal });
-	}
-
-	syncLightsLabel();
+	paintSprites();
+	syncLights();
 	paintThumbs();
-	mountBuddyPage(signal);
+	mountHero(signal);
+	const room = document.getElementById("room") as HTMLCanvasElement | null;
+	footerStep = room ? mountRoom(room, signal) : null;
+	deskStep = mountNotes(signal);
+	mountProjects(signal);
 	void loadWakatime(signal);
-	drawScenes();
 }
 
 // ---------- boot (once per full page load) ----------
 
-const sky = createSky(document.getElementById("sky") as HTMLCanvasElement);
 initBuddy();
 
 document.addEventListener("click", (e) => {
@@ -270,27 +156,23 @@ document.addEventListener("astro:after-swap", applyStoredTheme);
 document.addEventListener("astro:page-load", mountPage);
 
 // One loop for everything. rAF pauses on its own while the tab is hidden.
-let lastSky = 0;
-let lastScenes = 0;
 let lastSprite = 0;
+let lastFooter = 0;
+let lastDesk = 0;
 function loop(now: number): void {
-	if (!reduceMotion && now - lastSky > 33) {
-		lastSky = now;
-		sky.frame(now);
+	// The footer room is pixel art; 30 fps is plenty, and a still frame with reduced motion.
+	if (footerStep && now - lastFooter > (reduceMotion ? 1000 : 33)) {
+		lastFooter = now;
+		footerStep(now);
 	}
-	if (now - lastScenes > (reduceMotion ? 30000 : 250)) {
-		lastScenes = now;
-		drawScenes();
+	if (deskStep && now - lastDesk > (reduceMotion ? 1000 : 33)) {
+		lastDesk = now;
+		deskStep(now);
 	}
 	if (now - lastSprite > 100) {
 		lastSprite = now;
 		renderBuddy(now);
 	}
-	stepBuddy(now);
 	requestAnimationFrame(loop);
-}
-if (reduceMotion) {
-	addEventListener("scroll", () => sky.frame(performance.now()), { passive: true });
-	sky.frame(performance.now());
 }
 requestAnimationFrame(loop);

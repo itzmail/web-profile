@@ -1,37 +1,9 @@
 import { sendLead, streamChat, type ChatTurn } from "./chat";
-import { cityPoint, isDark, narrowQuery, reduceMotion, world } from "./world";
+import { isDark, narrowQuery, world } from "./world";
+import { AVATAR, AVATAR_PAL as AC } from "./sprites";
 
-/** The pixel me: lives in the hero room and on the footer roof, docks in the corner in between, and answers questions. */
+/** The pixel me as a profile-picture button: always in the corner, answers questions. */
 
-// 16x21 sprite on a 20x26 canvas, scaled 4x in CSS.
-const SPR = [
-	"....HHHHHHHH....",
-	"...HHhhhhHHHH...",
-	"..HHHHHHHHHHHH..",
-	"..HHSSSSSSSSHH..",
-	".RHSSSSSSSSSSHR.",
-	".RSSEESSSSEESSR.",
-	".RSSEESSSSEESSR.",
-	"..SsSSSSSSSSsS..",
-	"..SSSSSMMSSSSS..",
-	"...SSSSSSSSSS...",
-	".....ssssss.....",
-	"...JJJJJJJJJJ...",
-	"..JJJJJjJJJJJJ..",
-	".JJJJJJjJJJJJJJ.",
-	".JjJJJJjJJJJjJ..",
-	".SjJJJJjJJJJjS..",
-	"..jJJJJJJJJJj...",
-	"...PPPPPPPPPP...",
-	"...PPPP..PPPP...",
-	"...PPPP..PPPP...",
-	"..BBBBB..BBBBB..",
-];
-const BC: Record<string, string> = {
-	H: "#2a2238", h: "#55466e", S: "#f1c09a", s: "#d99c76", E: "#1b2033", M: "#a8574a", J: "#3157f0", j: "#1f3fc2",
-	P: "#2a2d45", B: "#1b1d2b", R: "#e4532c", L: "#c9cfdd", l: "#6b7390", W: "#ffffff", A: "#f0604a", b: "#d9443a",
-	m: "#ffb347", G: "#6ee7c8", K: "#ffc23d",
-};
 
 type Lang = "en" | "id";
 type Line = string | string[];
@@ -39,8 +11,7 @@ type Line = string | string[];
 // Varied lines in the visitor's language; replies follow the language of each question.
 const COPY = {
 	en: {
-		hello: ["Psst. I followed you. Click me if you want to ask something.", "Hey, mind if I tag along? Click me anytime."],
-		roof: ["Up here on the roof. Good kite wind tonight.", "Best view in town, from my roof."],
+		hello: ["Hi, I'm mini-me. Click me if you want to ask something.", "Psst. Questions about my work? I'm right here."],
 		working: "Looking it up...",
 		pending: ["Opening my laptop", "Checking my notes", "Digging through my projects"],
 		polite: "One sec, I'm still looking it up.",
@@ -49,7 +20,7 @@ const COPY = {
 		idle: "Still there? Take your time.",
 		dark: "Lights off. Prime coding hours.",
 		light: "Morning already? Okay.",
-		greet: "Hi! I'm Ismail, well, the pixel version. Ask me about my projects, my stack, or whether I'm free for work.",
+		greet: "Hi! I'm {name}, well, the pixel version. Ask me about my projects, my stack, or whether I'm free for work.",
 		limited: "Lots of questions today. Give me a minute and try again?",
 		error: "My laptop just froze. Try again in a bit, or scroll down to my projects and notes.",
 		contactAsk: "That one I'd rather answer myself, properly. Leave your name and email and I'll reply within a day.",
@@ -64,8 +35,7 @@ const COPY = {
 		chips: ["What have you built?", "Are you available?", "What's your stack?"],
 	},
 	id: {
-		hello: ["Psst, aku ikut ya. Klik aku kalau mau tanya-tanya.", "Hai, aku temenin scroll-nya. Klik aku kapan aja."],
-		roof: ["Lagi main layangan di atap. Anginnya lagi enak.", "View kota paling oke ya dari atap sini."],
+		hello: ["Hai, aku mini-me. Klik aku kalau mau tanya-tanya.", "Psst, mau tanya soal kerjaanku? Aku di sini."],
 		working: "Lagi nyari dulu...",
 		pending: ["Buka laptop dulu", "Cek catatan dulu", "Lagi bongkar project lama"],
 		polite: "Sebentar ya, lagi aku cariin.",
@@ -74,7 +44,7 @@ const COPY = {
 		idle: "Masih di sini? Santai aja.",
 		dark: "Lampu mati. Waktunya ngoding.",
 		light: "Udah pagi aja nih.",
-		greet: "Hai! Aku Ismail, versi pixel-nya. Tanya aja soal project, stack, atau apakah aku lagi open buat kerja.",
+		greet: "Hai! Aku {name}, versi pixel-nya. Tanya aja soal project, stack, atau apakah aku lagi open buat kerja.",
 		limited: "Hari ini banyak yang nanya. Tunggu semenit terus coba lagi ya?",
 		error: "Laptopku nge-hang. Coba lagi bentar lagi, atau scroll ke project dan catatanku dulu.",
 		contactAsk: "Yang ini mending aku jawab langsung. Tinggalin nama sama email ya, nanti aku balas dalam sehari.",
@@ -91,7 +61,6 @@ const COPY = {
 } satisfies Record<Lang, Record<string, Line>>;
 
 type Copy = (typeof COPY)["en"];
-type Pose = "stand" | "sit-laptop" | "sit-mug" | "sit-write";
 type State = "idle" | "laptop" | "talk" | "angry";
 
 const LANG: Lang = (navigator.language || "en").toLowerCase().startsWith("id") ? "id" : "en";
@@ -111,8 +80,6 @@ function pickLine(line: Line): string {
 
 const buddy = {
 	state: "idle" as State,
-	pose: "stand" as Pose,
-	walking: false,
 	clicks: 0,
 	lastClick: 0,
 	angryUntil: 0,
@@ -121,12 +88,8 @@ const buddy = {
 };
 const C = (): Copy => COPY[buddy.lang];
 
-let heroVisible = false;
-let footerVisible = false;
-let greeted = false;
 let bubbleTimer = 0;
 const history: ChatTurn[] = [];
-const pos = { x: innerWidth - 96, y: innerHeight - 116 };
 
 let btn: HTMLButtonElement;
 let bctx: CanvasRenderingContext2D;
@@ -135,124 +98,49 @@ let chat: HTMLElement;
 let log: HTMLElement;
 let input: HTMLInputElement;
 
-const put = (row: string, x: number, ch: string) => row.slice(0, x) + ch + row.slice(x + 1);
-
-function spriteRows(t: number): string[] {
-	const r = SPR.slice();
+function avatarRows(t: number): string[] {
+	const r = AVATAR.slice();
 	const st = buddy.state;
-	const pose = buddy.pose;
 	const tick = Math.floor(t * 6);
-	const sitting = pose !== "stand" && !buddy.walking;
-	if (st !== "angry" && Math.floor(t * 10) % 37 === 0) r[5] = ".RSSSSSSSSSSSSR."; // blink
-	if (buddy.walking) {
-		if (tick % 2) {
-			r[18] = "...PPPP...PPP..."; r[19] = "..PPPP....PPP..."; r[20] = ".BBBBB....BBBB..";
-		} else {
-			r[18] = "...PPP...PPPP..."; r[19] = "...PPP....PPPP.."; r[20] = "..BBBB....BBBBB.";
-		}
-	}
-	if (sitting) {
-		// Legs hang over the card's edge and swing a little.
-		const swing = pose === "sit-mug" && Math.floor(t * 2) % 2;
-		r[17] = "..PPPPPPPPPPPP.."; r[18] = "...PPP....PPP...";
-		r[19] = swing ? "....BBB..BBB...." : "...BBB....BBB..."; r[20] = "................";
-	}
-	const laptop = st === "laptop" || (st === "idle" && sitting && pose === "sit-laptop");
-	if (st === "talk" && tick % 2) r[8] = "..SSSSMMMMSSSS..";
-	if (laptop) {
-		// Eyes down, lid open toward the visitor, hands typing.
-		r[5] = ".RSSSSSSSSSSSSR.";
-		r[12] = "...LLLLLLLLLL..."; r[13] = "...LLLLWLLLLL..."; r[14] = "...LLLLLLLLLL...";
-		r[15] = tick % 2 ? "..SLLLLLLLLLL..." : "...LLLLLLLLLLS..";
-		r[16] = "..llllllllllll..";
+	if (st === "laptop") {
+		// Reading: eyes drift left and right behind the glasses.
+		r[8] = tick % 4 < 2 ? ".sSGSESSGGGGSESSGSs." : ".sSGSSSEGGGGSSSEGSs.";
+	} else if (st !== "angry" && Math.floor(t * 10) % 37 === 0) r[8] = ".sSGSSsSGGGGSsSSGSs."; // blink
+	if (st === "talk" && tick % 2) {
+		r[12] = "..sSSSSSMMMMSSSSSs..";
+		r[13] = "...sSSSSMMMMSSSSs...";
 	} else if (st === "angry") {
-		r[3] = "..HHESSSSSSEHH.."; r[4] = ".RHSSESSSSESSHR.";
-		r[7] = "..SASSSSSSSSAS.."; r[8] = "..SSSSMMMMSSSS..";
-	} else if (sitting && pose === "sit-mug") {
-		if (t % 4 < 1.2) {
-			r[5] = ".RSSSSSSSSSSSSR."; r[8] = "..SSSSSSmmSSSS.."; r[9] = "...SSSSSmmSSS...";
-		} else r[14] = ".JjJJJJjJJJJjmm.";
-	} else if (sitting && pose === "sit-write") {
-		r[5] = ".RSSSSSSSSSSSSR.";
-		r[15] = ".SjWWWWWWWWWjS.."; r[16] = "..jbbbbbbbbbj...";
-		const n = Math.floor(t * 3) % 8;
-		for (let k = 0; k < n; k++) r[15] = put(r[15], 4 + k, k % 3 === 2 ? "W" : "E");
-		r[14] = put(r[14], 4 + n, "K");
+		r[6] = "..HSSGGSSSSGGSSSSH.."; // frown
+		r[11] = "..SAASSSSSSSSSSAAS..";
+		r[12] = "..sSSSSSSMMSSSSSSs..";
 	}
 	return r;
 }
 
-/** Repaint the sprite; called about 10 times a second. */
+/** Repaint the portrait; called about 10 times a second. */
 export function renderBuddy(now: number): void {
 	const t = now / 1000;
-	const tick = Math.floor(t * 6);
 	if (buddy.state === "angry" && now > buddy.angryUntil) buddy.state = buddy.busy ? "laptop" : "idle";
-	const sitting = buddy.pose !== "stand" && !buddy.walking;
-	const bob = reduceMotion || sitting ? 0 : buddy.walking ? tick % 2 : Math.floor(t * 1.5) % 2;
-	bctx.clearRect(0, 0, 20, 26);
-	spriteRows(t).forEach((row, y) =>
+	bctx.clearRect(0, 0, 24, 24);
+	avatarRows(t).forEach((row, y) =>
 		[...row].forEach((ch, x) => {
 			if (ch === ".") return;
-			bctx.fillStyle = BC[ch];
-			bctx.fillRect(x + 2, y + 4 + bob, 1, 1);
+			bctx.fillStyle = AC[ch];
+			bctx.fillRect(x + 2, y + 4, 1, 1);
 		})
 	);
-	if (buddy.state === "angry") {
-		// steam puffs
-		bctx.fillStyle = BC.W;
-		const o = tick % 2;
-		for (const [x, y] of [[2, 3 - o], [1, 2 - o], [17, 3 - o], [18, 2 - o]]) bctx.fillRect(x, y + bob, 1, 1);
-	}
-	if (buddy.state !== "angry" && buddy.pose === "sit-mug" && !buddy.walking && t % 4 >= 1.2 && tick % 3 === 0) {
-		// coffee steam
-		bctx.fillStyle = BC.W;
-		bctx.fillRect(15 + (tick % 2), 15, 1, 1);
-	}
+	btn.classList.toggle("busy", buddy.busy);
 }
 
-function target(): { x: number; y: number; pose: Pose } {
-	let corner = { x: innerWidth - 96, y: innerHeight - 116, pose: "stand" as Pose };
-	if (world.chatOpen && narrowQuery.matches) {
-		// Mobile: the chat is a bottom sheet, so stand on top of it.
-		corner = { ...corner, y: chat.getBoundingClientRect().top - 100 };
-	}
-	return corner;
-}
-
+/** Keep the speech bubble just above the button. */
 function placeBubble(): void {
 	if (bubble.hidden) return;
-	const head = world.cityHome ? cityPoint(57, 12, 94) : null;
-	const a = head ?? { x: pos.x + 40, y: pos.y + 6 };
+	const a = btn.getBoundingClientRect();
 	const bw = bubble.offsetWidth;
 	const bh = bubble.offsetHeight;
-	const left = Math.max(8, Math.min(innerWidth - bw - 8, a.x - bw + 24));
-	let top = a.y - bh - 8;
-	if (top < 8) top = a.y + 100;
+	const left = Math.max(8, Math.min(innerWidth - bw - 8, a.right - bw));
+	const top = Math.max(8, a.top - bh - 12);
 	bubble.style.transform = `translate(${Math.round(left)}px, ${Math.round(top)}px)`;
-}
-
-let lastStep = performance.now();
-/** Move toward the current perch; called every animation frame. */
-export function stepBuddy(now: number): void {
-	const dt = Math.min(0.05, (now - lastStep) / 1000);
-	lastStep = now;
-	const tg = target();
-	const dx = tg.x - pos.x;
-	const dy = tg.y - pos.y;
-	const d = Math.hypot(dx, dy);
-	if (reduceMotion || d > innerHeight * 1.2 || !btn.classList.contains("out")) {
-		pos.x = tg.x;
-		pos.y = tg.y;
-	} else {
-		const k = Math.min(1, dt * 4.5);
-		pos.x += dx * k;
-		pos.y += dy * k;
-	}
-	buddy.walking = !reduceMotion && d > 5;
-	buddy.pose = d > 5 ? "stand" : tg.pose;
-	if (Math.abs(dx) > 3) btn.classList.toggle("flip", dx < 0);
-	btn.style.transform = `translate(${Math.round(pos.x)}px, ${Math.round(pos.y)}px)`;
-	placeBubble();
 }
 
 function say(text: string, ms = 3000, angry = false): void {
@@ -268,22 +156,14 @@ function say(text: string, ms = 3000, angry = false): void {
 }
 
 function syncBuddy(): void {
-	const wasCity = world.cityHome;
-	world.cityHome = footerVisible && !world.chatOpen;
-	const out = world.chatOpen || (!heroVisible && !world.cityHome);
-	if (out && !btn.classList.contains("out") && !greeted && !world.chatOpen) {
-		greeted = true;
-		setTimeout(() => !world.chatOpen && !world.cityHome && say(pickLine(C().hello), 3600), 500);
-	}
-	btn.classList.toggle("out", out);
-	world.roomAway = world.chatOpen || !heroVisible;
-	if (world.cityHome && !wasCity) say(pickLine(C().roof), 3600);
-	else if (!out && !world.cityHome) bubble.hidden = true;
+	// On phones the chat is a bottom sheet that covers the corner, so the button steps aside.
+	btn.classList.toggle("tucked", world.chatOpen && narrowQuery.matches);
+	if (world.chatOpen) bubble.hidden = true;
 }
 
 /** Called after the theme flips. */
 export function reactToTheme(): void {
-	if (btn.classList.contains("out") || world.cityHome) say(isDark() ? C().dark : C().light, 2600);
+	if (!world.chatOpen) say(isDark() ? C().dark : C().light, 2600);
 }
 
 function addMsg(text: string, cls: string): HTMLElement {
@@ -299,7 +179,7 @@ export function openChat(): void {
 	world.chatOpen = true;
 	chat.hidden = false;
 	syncBuddy();
-	if (!log.children.length) addMsg(COPY[LANG].greet, "bot");
+	if (!log.children.length) addMsg(COPY[LANG].greet.replace("{name}", btn.dataset.name || "me"), "bot");
 	input.focus();
 }
 
@@ -454,6 +334,9 @@ export function initBuddy(): void {
 		}
 	});
 
+	addEventListener("resize", placeBubble, { passive: true });
+	setTimeout(() => !world.chatOpen && say(pickLine(C().hello), 3600), 4000);
+
 	let lastActive = performance.now();
 	let idleSaid = false;
 	const active = () => {
@@ -468,31 +351,9 @@ export function initBuddy(): void {
 	addEventListener("pointermove", active, { passive: true });
 	setInterval(() => {
 		if (document.hidden || idleSaid || buddy.busy) return;
-		if (performance.now() - lastActive > 25000 && (btn.classList.contains("out") || world.cityHome)) {
+		if (performance.now() - lastActive > 25000 && !world.chatOpen) {
 			idleSaid = true;
 			say(C().idle, 3500);
 		}
 	}, 5000);
-}
-
-/** Per-page wiring: what is visible decides where the buddy goes. Torn down by the signal on navigation. */
-export function mountBuddyPage(signal: AbortSignal): void {
-	const hero = document.querySelector(".hero");
-	const footer = document.getElementById("contact");
-	heroVisible = !!hero;
-	footerVisible = false;
-	syncBuddy();
-
-	const observers: IntersectionObserver[] = [];
-	if (hero) {
-		const o = new IntersectionObserver(([e]) => { heroVisible = e.isIntersecting; syncBuddy(); }, { threshold: 0.3 });
-		o.observe(hero);
-		observers.push(o);
-	}
-	if (footer) {
-		const o = new IntersectionObserver(([e]) => { footerVisible = e.isIntersecting; syncBuddy(); }, { threshold: 0.3 });
-		o.observe(footer);
-		observers.push(o);
-	}
-	signal.addEventListener("abort", () => observers.forEach((o) => o.disconnect()));
 }

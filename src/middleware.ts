@@ -1,4 +1,6 @@
 import { defineMiddleware } from "astro:middleware";
+import { env } from "cloudflare:workers";
+import { resolveProfileVersion } from "./utils/profileVersion";
 
 const BLOG_HOST = "blog.itsmail.dev";
 const MAIN_HOST = "itsmail.dev";
@@ -54,6 +56,7 @@ export const onRequest = defineMiddleware(async (context, next) => {
 	}
 
 	let response: Response;
+	let rewrite = false;
 
 	// 2. Subdomain routing: notes.itsmail.dev maps transparently to /notes internally
 	if (
@@ -62,10 +65,19 @@ export const onRequest = defineMiddleware(async (context, next) => {
 		!url.pathname.startsWith("/api")
 	) {
 		url.pathname = `/notes${url.pathname === "/" ? "" : url.pathname}`;
-		response = await next(url);
-	} else {
-		response = await next();
+		rewrite = true;
 	}
+
+	// 3. While v3 is the active profile, /projects and /notes serve the v3 pages under the same URL.
+	if (/^\/(projects|notes)(\/|$)/.test(url.pathname)) {
+		const version = await resolveProfileVersion(url, env as unknown as { SESSION?: KVNamespace; PROFILE_VERSION?: string });
+		if (version === "v3") {
+			url.pathname = `/v3${url.pathname}`;
+			rewrite = true;
+		}
+	}
+
+	response = rewrite ? await next(url) : await next();
 
 	// next() may resolve without a Response (API 404 short-circuits); pass through
 	if (!(response instanceof Response)) return response;
